@@ -1,11 +1,36 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/wordmark-dark.svg">
-    <img src="assets/logo/wordmark-light.svg" alt="brief" width="240">
-  </picture>
+<a id="readme-top"></a>
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/wordmark-dark.svg">
+  <img src="assets/logo/wordmark-light.svg" alt="brief" width="240">
+</picture>
+
+
+
+<p><b>A keyboard-first mail client for Hyprland.</b><br>Rust and GTK4, multi-account IMAP, fourteen themes. No Electron, no web stack.</p>
+
+<p>
+  <a href="https://github.com/elyesghazel/brief/actions/workflows/build.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/elyesghazel/brief/build.yml?style=flat-square&label=build&logo=githubactions&logoColor=white"></a>
+  <a href="https://github.com/elyesghazel/brief/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/elyesghazel/brief?style=flat-square&logo=github&label=release&color=4c1"></a>
+  <a href="https://github.com/elyesghazel/brief/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/elyesghazel/brief/total?style=flat-square&color=blue"></a>
+  <a href="https://github.com/elyesghazel/brief/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/elyesghazel/brief?style=flat-square&color=lightgrey"></a>
+  <br>
+  <a href="https://www.rust-lang.org"><img alt="rust" src="https://img.shields.io/badge/rust-2024-CE422B?style=flat-square&logo=rust&logoColor=white"></a>
+  <a href="https://gtk.org"><img alt="gtk4" src="https://img.shields.io/badge/GTK-4-4A86CF?style=flat-square&logo=gtk&logoColor=white"></a>
+  <a href="https://hyprland.org"><img alt="hyprland" src="https://img.shields.io/badge/Hyprland-ready-58E1FF?style=flat-square&logo=hyprland&logoColor=white"></a>
+  <img alt="platform" src="https://img.shields.io/badge/platform-linux%20%7C%20windows-555555?style=flat-square&logo=linux&logoColor=white">
+  <a href="https://github.com/elyesghazel/brief/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/elyesghazel/brief?style=flat-square&logo=github&color=yellow"></a>
 </p>
 
-<p align="center"><b>A keyboard-first mail client for Hyprland.</b> Rust and GTK4, no Electron, no web stack.</p>
+<p><a href="#why"><b>Why</b></a> · <a href="#install-linux"><b>Install</b></a> · <a href="#accounts"><b>Accounts</b></a> · <a href="#keys"><b>Keys</b></a> · <a href="#themes"><b>Themes</b></a> · <a href="#config"><b>Config</b></a></p>
+
+<a href="https://ko-fi.com/elyesghazel"><img alt="Support me on Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg"></a>
+
+</div>
+
+---
 
 Several IMAP/SMTP accounts from different servers in one window, a unified inbox, conversations,
 vim-style keys, a command palette, fourteen live-switchable themes and HTML mail rendered with
@@ -306,6 +331,22 @@ brief cat x.eml  print a message the way the reader shows it
 - The app icon and wordmark are generated from JetBrains Mono outlines by
   `assets/logo/build.py`.
 
+## Support
+
+If brief saves you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/elyesghazel). Bug reports, ideas and
+pull requests are just as welcome: [open an issue](https://github.com/elyesghazel/brief/issues/new).
+
+## Star history
+
+<a href="https://star-history.com/#elyesghazel/brief&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=elyesghazel/brief&type=Date&theme=dark">
+    <img alt="Star history chart" src="https://api.star-history.com/svg?repos=elyesghazel/brief&type=Date" width="600">
+  </picture>
+</a>
+
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
+
+<div align="right"><a href="#readme-top">back to top ↑</a></div>
