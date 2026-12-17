@@ -454,6 +454,17 @@ impl Store {
         self.db.query_row("SELECT COALESCE(SUM(unseen), 0) FROM folders WHERE role = 'inbox'", [], |r| r.get(0)).unwrap_or(0)
     }
 
+    /// Starred messages in every account's inbox, for the pinned "starred" tile.
+    pub fn unified_flagged(&self) -> u32 {
+        self.db
+            .query_row(
+                "SELECT COUNT(*) FROM msgs m JOIN folders f ON f.acct = m.acct AND f.name = m.folder WHERE f.role = 'inbox' AND m.flagged = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+    }
+
     /// Distinct addresses seen in From/To, for completion in the composer.
     pub fn contacts(&self, prefix: &str, limit: u32) -> Vec<String> {
         let like = format!("%{}%", prefix.replace('%', ""));
@@ -578,6 +589,9 @@ mod tests {
         assert_eq!(s.list(&View::Unified, "invoice", 50).len(), 1);
         s.set_flag("a", "INBOX", 2, "seen", true);
         assert_eq!(s.list(&view, "is:unread", 50).len(), 1);
+        assert_eq!(s.unified_flagged(), 0);
+        s.set_flag("a", "INBOX", 1, "flagged", true);
+        assert_eq!(s.unified_flagged(), 1);
         s.trim("a", "INBOX", 1);
         assert_eq!(s.list(&view, "", 50).len(), 1);
         s.set_folders("b", &[("INBOX".into(), "/".into(), "inbox".into())]);
