@@ -165,6 +165,18 @@ pub fn notify(summary: &str, body: &str) {
         .spawn();
 }
 
+/// A toast sent through PowerShell belongs to PowerShell's app id, so a button on it would
+/// start PowerShell, never reach brief. The toast goes out without one; `summary` already
+/// carries what matters (the login code).
+pub fn notify_action(summary: &str, body: &str, _label: &str, _on_action: Box<dyn FnOnce() + Send>) {
+    notify(summary, body);
+}
+
+/// Nothing outside the window on Windows: the window's own clipboard always works there.
+pub fn copy_text(_text: &str) -> bool {
+    false
+}
+
 /// Opens a URL or file with its default program.
 pub fn open(target: &str) {
     let (verb, file) = (wide("open"), wide(target));

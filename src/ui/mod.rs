@@ -4,6 +4,7 @@
 mod compose;
 mod form;
 mod keys;
+mod logincode;
 mod palette;
 mod reader;
 mod rich;
@@ -120,6 +121,8 @@ pub struct App {
     acct_css: gtk::CssProvider,
     pub current: RefCell<Option<(Row, Option<Rc<Parsed>>)>>,
     pub html_as_text: Cell<bool>,
+    /// The code of the last notified login mail, for `C`.
+    pub last_code: RefCell<Option<(String, std::time::Instant)>>,
     pub links: RefCell<Vec<String>>,
     // status bar
     mode_label: gtk::Label,
@@ -546,6 +549,7 @@ fn build(app: &gtk::Application) -> Rc<App> {
         acct_css,
         current: RefCell::new(None),
         html_as_text: Cell::new(false),
+        last_code: RefCell::new(None),
         links: RefCell::new(Vec::new()),
         mode_label,
         hints,
@@ -960,8 +964,21 @@ impl App {
                     self.show_message(row);
                 }
             }
-            Event::NewMail { acct, from, subject, count } => {
+            Event::NewMail { acct, from, subject, count, code } => {
                 let (name, muted) = self.accounts.borrow().get(acct).map(|a| (a.name.clone(), !a.notify)).unwrap_or_default();
+                // a code only comes for accounts that notify (the worker checks), muted stays quiet
+                if let Some(code) = &code
+                    && !muted
+                {
+                    if self.cfg.borrow().notify && !self.win.is_active() {
+                        self.notify_code(code, &from, &name, &subject);
+                    } else {
+                        *self.last_code.borrow_mut() = Some((code.clone(), std::time::Instant::now()));
+                    }
+                    self.toast(&format!("login code {code} from {from} · C copies it"), false);
+                    self.update_title();
+                    return;
+                }
                 if self.cfg.borrow().notify && !muted && !self.win.is_active() {
                     let title = if count > 1 { format!("{count} new · {name}") } else { format!("{from} · {name}") };
                     notify(&title, &subject);

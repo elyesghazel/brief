@@ -18,6 +18,7 @@ imap = { version = "3.0.0-alpha.15", default-features = false }
 imap-proto = "0.16"
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "hostname", "rustls", "ring", "webpki-roots"] }
 mail-parser = "1.0.0"
+regex = "1"
 ring = "0.17.14"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }

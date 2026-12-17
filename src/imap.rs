@@ -50,7 +50,8 @@ pub enum Event {
     Folders,
     Folder { acct: usize, folder: String },
     Body { acct: usize, folder: String, uid: u32 },
-    NewMail { acct: usize, from: String, subject: String, count: usize },
+    /// `code`: the login code, when the newest new mail is a verification mail.
+    NewMail { acct: usize, from: String, subject: String, count: usize, code: Option<String> },
     SearchDone { found: usize },
     /// A sender icon for this domain was downloaded.
     Icon(String),
@@ -708,9 +709,26 @@ impl Worker {
         self.seen_once.insert(folder.to_owned());
         if !first_time && was_seen && folder.eq_ignore_ascii_case("INBOX") {
             let unread: Vec<&Header> = fresh.iter().filter(|h| !h.seen).collect();
-            if let Some(h) = unread.first() {
+            // a login code shows in the notification: the bodies of a few new mails come first
+            // (BODY.PEEK, they stay unread); a burst of mail is no login
+            let code = if self.acc.notify && (1..=3).contains(&unread.len()) {
+                let uids: Vec<u32> = unread.iter().map(|h| h.uid).collect();
+                let _ = self.fetch_bodies(folder, &uids);
+                unread.iter().find_map(|h| {
+                    let raw = self.store.raw(&acct, folder, h.uid)?;
+                    let code = message::parse(&raw).as_ref().and_then(crate::code::of_parsed)?;
+                    Some((*h, code))
+                })
+            } else {
+                None
+            };
+            let (h, code) = match code {
+                Some((h, c)) => (Some(h), Some(c)),
+                None => (unread.first().copied(), None),
+            };
+            if let Some(h) = h {
                 let from = if h.from_name.is_empty() { h.from_addr.clone() } else { h.from_name.clone() };
-                self.emit(Event::NewMail { acct: self.idx(), from, subject: h.subject.clone(), count: unread.len() });
+                self.emit(Event::NewMail { acct: self.idx(), from, subject: h.subject.clone(), count: unread.len(), code });
             }
         }
         self.emit(Event::Folder { acct: self.idx(), folder: folder.into() });

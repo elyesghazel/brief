@@ -135,7 +135,9 @@ What differs from Linux:
 - Passwords go to the Windows Credential Manager (`brief:<email>`); `password_cmd` runs through
   `cmd`.
 - `Ctrl+E` opens `editor` from the config, else `%EDITOR%` in a console window, else Notepad.
-- The window has the normal title bar; new-mail notifications are Windows toasts.
+- The window has the normal title bar; new-mail notifications are Windows toasts. A login code
+  shows in the toast's title, but the toast has no Copy button (it comes through PowerShell, so
+  a button could not reach brief); copy it with `C` in the window.
 - Starting brief again opens a second window instead of focusing the first.
 - Apple emoji: install `AppleColorEmoji-Linux.ttf` from
   [apple-emoji-ttf](https://github.com/samuelngs/apple-emoji-ttf/releases) for your user
@@ -251,6 +253,7 @@ passwords or tokens), handy when brief runs from a launcher.
 | `I` | load remote images for this mail |
 | `o` `O` `H` `L` `a` | browser, browser with images, HTML / text, links, attachments |
 | `-` | unsubscribe from the list of the open mail, after a question that shows where it goes: one-click (RFC 8058) when the list offers it, else its unsubscribe address or page; also in `Ctrl+K` and the reader bar, only for mail that has a List-Unsubscribe header |
+| `C` | copy the login code of the open mail (verification and sign-in mail only, promo codes stay out), else of the last login mail notified in the last 15 minutes |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | zoom the whole window (70% to 150%, HTML view included), back to 100%; keypad `+` `-` too |
 | `Ctrl+R` | fetch new mail on every account |
 | `t` | theme picker with live preview |
@@ -305,7 +308,7 @@ Your own: `~/.config/brief/themes/<name>.css` with `@define-color` lines for
 | `favicons` | `"duckduckgo"` | sender icons via DuckDuckGo (the sender sees nothing), `"direct"` from the sender's site, or `"off"` |
 | `sync_minutes` | `5` | full sync interval; the inbox is pushed via IDLE anyway |
 | `cache_limit` | `1000` | newest messages kept offline per folder |
-| `notify` | `true` | desktop notification for new inbox mail; `false` mutes every account, `notify = false` in an `[[account]]` block mutes just that one |
+| `notify` | `true` | desktop notification for new inbox mail; `false` mutes every account, `notify = false` in an `[[account]]` block mutes just that one; a login mail shows its code, with a Copy button (Linux: notify-send 0.7.10+ and wl-copy or xclip) |
 | `decorations` | `false` | window title bar |
 | `editor` | `$TERMINAL -e $EDITOR` | for `Ctrl+E`, e.g. `"kitty -e nvim"` |
 | `compose` | `"rich"` | `"plain"` starts the composer without formatting |

@@ -383,6 +383,9 @@ impl App {
             let at = items.iter().position(|i| i.title == "Mark as spam").map_or(0, |p| p + 1);
             items.insert(at, item("Unsubscribe from this list…", "-", |a| a.unsubscribe()));
         }
+        if let Some(code) = self.current_code() {
+            items.insert(0, item(format!("Copy login code {code}"), "C", |a| a.copy_code()));
+        }
         for (i, acc) in self.accounts.borrow().iter().enumerate() {
             let title = format!("{} account: {}", if acc.collapsed { "Expand" } else { "Collapse" }, acc.name);
             items.push(item(title, "Space", move |a| a.set_collapsed(i, None)));
@@ -563,6 +566,7 @@ pub const HELP: &[&[(&str, &str)]] = &[
         ("H", "HTML / plain text"),
         ("L / a", "links / attachments"),
         ("-", "unsubscribe from the list"),
+        ("C", "copy the login code of the mail"),
     ],
     &[
         ("#App", ""),

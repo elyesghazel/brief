@@ -51,6 +51,44 @@ pub fn notify(summary: &str, body: &str) {
         .spawn();
 }
 
+/// A notification with one button. `on_action` runs (on a helper thread) when it is pressed.
+/// Needs notify-send 0.7.10 or newer for `--action`; an older one shows the plain notification.
+pub fn notify_action(summary: &str, body: &str, label: &str, on_action: Box<dyn FnOnce() + Send>) {
+    let (summary, body, action) = (summary.to_owned(), body.to_owned(), format!("act={label}"));
+    std::thread::spawn(move || {
+        let out = Command::new("notify-send")
+            .args(["-a", "brief", "-i", "mail-unread", "--wait", "--action", &action, &summary, &body])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        match out {
+            Ok(o) if o.status.success() => {
+                if String::from_utf8_lossy(&o.stdout).trim() == "act" {
+                    on_action();
+                }
+            }
+            // no --action in this notify-send, or none at all
+            _ => notify(&summary, &body),
+        }
+    });
+}
+
+/// Puts text on the clipboard from outside the window, which a Wayland compositor only allows a
+/// focused window to do: wl-copy, else xclip. False when neither is there.
+pub fn copy_text(text: &str) -> bool {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let tries: &[(&str, &[&str])] =
+        if wayland { &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])] } else { &[("xclip", &["-selection", "clipboard"]), ("wl-copy", &[])] };
+    tries.iter().any(|(cmd, args)| {
+        let child = Command::new(cmd).args(*args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let Ok(mut child) = child else { return false };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        child.wait().is_ok_and(|s| s.success())
+    })
+}
+
 pub fn open(target: &str) {
     let _ = Command::new("xdg-open").arg(target).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }

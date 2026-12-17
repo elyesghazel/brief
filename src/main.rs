@@ -5,6 +5,7 @@
 
 mod autoconfig;
 mod avatar;
+mod code;
 mod config;
 mod imap;
 mod log;
@@ -152,7 +153,7 @@ fn headless_sync() -> glib::ExitCode {
                 done[acct] = true;
                 ok = false;
             }
-            imap::Event::NewMail { acct, from, subject, count } => {
+            imap::Event::NewMail { acct, from, subject, count, .. } => {
                 println!("[{}] {count} new, latest from {from}: {subject}", cfg.accounts[acct].name)
             }
             _ => {}
