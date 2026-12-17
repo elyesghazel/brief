@@ -11,7 +11,10 @@ rm -rf "$out"
 mkdir -p "$out/$pixbuf" "$out/share/glib-2.0/schemas" "$out/share/icons"
 cp target/release/brief.exe "$out/"
 # Microsoft's WebView2 loader, which brief loads on the first HTML mail (from webview2-com-sys)
-cp "$(ls -t target/release/build/webview2-com-sys-*/out/x64/WebView2Loader.dll | head -1)" "$out/"
+# (searched for: where cargo keeps build script output changes between versions)
+loader=$(find target -path '*webview2-com-sys*/x64/WebView2Loader.dll' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+[ -n "$loader" ] || { echo "WebView2Loader.dll not found in target" >&2; find target -name WebView2Loader.dll >&2; exit 1; }
+cp "$loader" "$out/"
 
 # image loaders (favicons, SVG icons) and the cache that lists them, with relative paths
 cp -r "$prefix/$pixbuf/loaders" "$out/$pixbuf/"
