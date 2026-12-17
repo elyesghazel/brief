@@ -6,7 +6,7 @@
 
 use super::web::Html;
 use super::widgets::{Avatar, emoji, icon_button};
-use super::{App, Key, Pane, find_links, human_size, key, label, long_date, open_uri, short_date};
+use super::{App, Key, Pane, find_links, human_size, key, label, open_uri, short_date};
 use crate::avatar;
 use crate::imap::Cmd;
 use crate::message::{self, Parsed};
@@ -30,8 +30,8 @@ pub struct Reader {
     date: gtk::Label,
     meta: gtk::Label,
     star: gtk::Button,
-    /// Shown for mail with a List-Unsubscribe header.
-    unsub: gtk::Button,
+    /// The strip under the header for mail with a List-Unsubscribe header.
+    unsub: gtk::Box,
     banner: gtk::Box,
     banner_text: gtk::Label,
     trust_btn: gtk::Button,
@@ -79,32 +79,30 @@ impl Reader {
         let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
         head.add_css_class("reader-head");
 
-        let who = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        // [logo] sender  address ........ date, then the recipients
+        let who = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         who.add_css_class("r-who");
-        let avatar = Avatar::new(42);
+        let avatar = Avatar::new(22);
+        avatar.root.set_valign(gtk::Align::Center);
         who.append(&avatar.root);
-        let names = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        names.set_valign(gtk::Align::Center);
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let from = label("", "r-from");
         from.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        from.set_valign(gtk::Align::Center);
         let addr = label("", "r-addr");
         addr.set_ellipsize(gtk::pango::EllipsizeMode::End);
         addr.set_hexpand(true);
         addr.set_width_chars(1);
-        line.append(&from);
-        line.append(&addr);
-        names.append(&line);
+        addr.set_valign(gtk::Align::Center);
+        who.append(&from);
+        who.append(&addr);
+        let date = label("", "r-date");
+        date.set_valign(gtk::Align::Center);
+        who.append(&date);
+        head.append(&who);
         let meta = label("", "r-meta");
         meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
         meta.set_width_chars(1);
-        names.append(&meta);
-        names.set_hexpand(true);
-        who.append(&names);
-        let date = label("", "r-date");
-        date.set_valign(gtk::Align::Start);
-        who.append(&date);
-        head.append(&who);
+        head.append(&meta);
 
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         bar.add_css_class("r-toolbar");
@@ -116,7 +114,7 @@ impl Reader {
             buttons.push((b.clone(), action));
             b
         };
-        add("mail-reply-sender-symbolic", "Reply", "Reply (r)", "reply");
+        add("mail-reply-sender-symbolic", "", "Reply (r)", "reply");
         add("mail-reply-all-symbolic", "", "Reply all (R)", "reply-all");
         add("mail-forward-symbolic", "", "Forward (f)", "forward");
         let sep = gtk::Separator::new(gtk::Orientation::Vertical);
@@ -127,13 +125,33 @@ impl Reader {
         add("mail-mark-junk-symbolic", "", "Spam (!)", "spam");
         let star = add("non-starred-symbolic", "", "Star (s)", "star");
         add("mail-unread-symbolic", "", "Mark unread (u)", "unread");
-        let unsub = add("list-remove-symbolic", "Unsubscribe", "Leave this mailing list, asks first (-)", "unsubscribe");
-        unsub.set_visible(false);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         bar.append(&spacer);
         add("web-browser-symbolic", "", "Open in browser (o)", "browser");
         head.append(&bar);
+
+        // mailing lists: a quiet strip with the way out instead of a toolbar button
+        let unsub = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+        unsub.add_css_class("unsub-strip");
+        let what = label("newsletter", "unsub-what");
+        what.set_hexpand(true);
+        unsub.append(&what);
+        let mut strip_btn = |key: &str, text: &str, tip: &str, action: &'static str| {
+            let b = gtk::Button::new();
+            b.add_css_class("strip-btn");
+            b.set_focusable(false);
+            b.set_tooltip_text(Some(tip));
+            let bx = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            bx.append(&label(key, "key"));
+            bx.append(&label(text, "desc"));
+            b.set_child(Some(&bx));
+            unsub.append(&b);
+            buttons.push((b, action));
+        };
+        strip_btn("-", "unsubscribe", "Leave this mailing list, asks first (-)", "unsubscribe");
+        strip_btn("e", "archive", "Archive (e)", "archive");
+        unsub.set_visible(false);
 
         // remote content banner
         let banner = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -187,6 +205,7 @@ impl Reader {
         msg.append(&top);
         msg.append(&older_scroll);
         msg.append(&head);
+        msg.append(&unsub);
         msg.append(&banner);
         msg.append(&chips_scroll);
         msg.append(&note);
@@ -466,7 +485,7 @@ impl App {
         rd.subject.set_text(subject.as_deref().unwrap_or(&row.subject));
         rd.from.set_text(if row.from_name.is_empty() { &row.from_addr } else { &row.from_name });
         rd.addr.set_text(if row.from_name.is_empty() { "" } else { &row.from_addr });
-        rd.date.set_text(&long_date(row.date));
+        rd.date.set_text(&head_date(row.date));
         rd.avatar.set(&self.icons, &row.from_name, &row.from_addr);
         rd.set_star(row.flagged);
         while let Some(c) = rd.chips.first_child() {
@@ -711,6 +730,13 @@ impl App {
             }
         }
     }
+}
+
+/// "Wed 16 Dec · 08:02", with the year when it is not this year.
+fn head_date(ts: i64) -> String {
+    use chrono::{Datelike, Local, TimeZone};
+    let Some(d) = Local.timestamp_opt(ts, 0).single().filter(|_| ts > 0) else { return String::new() };
+    if d.year() == Local::now().year() { d.format("%a %-d %b · %H:%M").to_string() } else { d.format("%a %-d %b %Y · %H:%M").to_string() }
 }
 
 /// `brief render FILE.eml` (for checks, not in the help): the window with one mail from a file in

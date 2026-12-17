@@ -1,12 +1,13 @@
 //! Ctrl+K command palette (also the theme, folder, link, attachment and account pickers), the
 //! confirm dialog for destructive commands and the `?` help.
 
+use super::logincode::CodeCard;
 use super::{App, Mode, display_folder, label, open_uri};
 use crate::config;
 use crate::store::View;
 use crate::theme;
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 type Action = Rc<dyn Fn(&Rc<App>)>;
@@ -66,6 +67,11 @@ pub struct Palette {
     pub root: gtk::Box,
     title: gtk::Label,
     entry: gtk::Entry,
+    /// Ctrl+K with an empty query: pinned tiles and the newest code above the commands.
+    home: gtk::Box,
+    home_tiles: gtk::Box,
+    home_code: CodeCard,
+    home_on: Cell<bool>,
     list: gtk::ListBox,
     items: RefCell<Vec<Item>>,
     shown: RefCell<Vec<usize>>,
@@ -104,7 +110,7 @@ impl Palette {
         root.set_halign(gtk::Align::Center);
         root.set_valign(gtk::Align::Start);
         root.set_margin_top(110);
-        root.set_size_request(640, -1);
+        root.set_size_request(720, -1);
         let title = label("", "dialog-title");
         root.append(&title);
         let prompt = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -116,6 +122,18 @@ impl Palette {
         prompt.append(&entry);
         root.append(&prompt);
         root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let home = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        home.add_css_class("pal-home");
+        home.append(&label("pinned", "sec-label"));
+        let home_tiles = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        home_tiles.set_homogeneous(true);
+        home_tiles.add_css_class("tiles");
+        home.append(&home_tiles);
+        let home_code = CodeCard::new("newest code", "click to copy", true);
+        home.append(&home_code.wrap);
+        home.append(&label("commands", "sec-label"));
+        home.set_visible(false);
+        root.append(&home);
         let list = gtk::ListBox::new();
         list.add_css_class("results");
         list.set_selection_mode(gtk::SelectionMode::Single);
@@ -126,10 +144,21 @@ impl Palette {
             .max_content_height(420)
             .build();
         root.append(&scroll);
+        let foot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        foot.add_css_class("pal-foot");
+        for (k, d) in [("↑↓", "move"), ("↵", "run"), ("esc", "close")] {
+            foot.append(&label(k, "key"));
+            foot.append(&label(d, "desc"));
+        }
+        root.append(&foot);
         Palette {
             root,
             title,
             entry,
+            home,
+            home_tiles,
+            home_code,
+            home_on: Cell::new(false),
             list,
             items: RefCell::new(Vec::new()),
             shown: RefCell::new(Vec::new()),
@@ -145,6 +174,12 @@ impl Palette {
             }
         });
         let me = Rc::downgrade(app);
+        self.home_code.on_click(move || {
+            if let Some(app) = me.upgrade() {
+                app.copy_fresh_code();
+            }
+        });
+        let me = Rc::downgrade(app);
         self.list.connect_row_activated(move |_, row| {
             if let Some(app) = me.upgrade() {
                 app.palette_run(row.index() as usize);
@@ -154,6 +189,7 @@ impl Palette {
 
     fn filter(&self, app: &Rc<App>) {
         let q = self.entry.text().to_string();
+        self.home.set_visible(self.home_on.get() && q.is_empty());
         let items = self.items.borrow();
         let mut scored: Vec<(i32, usize)> =
             items.iter().enumerate().filter_map(|(i, it)| fuzzy(&q, &format!("{} {}", it.title, it.sub)).map(|s| (s, i))).collect();
@@ -204,7 +240,17 @@ impl Palette {
 
 impl App {
     fn open_palette(self: &Rc<Self>, title: &str, items: Vec<Item>, query: &str, on_cancel: Option<Action>) {
+        self.open_palette_with(title, items, query, on_cancel, false);
+    }
+
+    /// `home`: the Ctrl+K home (tiles, newest code) shows while the query is empty.
+    fn open_palette_with(self: &Rc<Self>, title: &str, items: Vec<Item>, query: &str, on_cancel: Option<Action>, home: bool) {
+        self.pal.home_on.set(home);
+        if home {
+            self.fill_palette_home();
+        }
         self.pal.title.set_text(title);
+        self.pal.title.set_visible(!home);
         *self.pal.items.borrow_mut() = items;
         *self.pal.on_cancel.borrow_mut() = on_cancel;
         self.show_overlay(self.pal.root.upcast_ref());
@@ -385,6 +431,9 @@ impl App {
         }
         if let Some(code) = self.current_code() {
             items.insert(0, item(format!("Copy login code {code}"), "C", |a| a.copy_code()));
+        } else if let Some(c) = self.fresh_code() {
+            let sub = if c.from.is_empty() { "C".to_owned() } else { format!("{} · C", c.from) };
+            items.insert(0, item(format!("Copy login code {}", c.code), sub, |a| a.copy_fresh_code()));
         }
         // messages that did not go out, and the one waiting to
         for (title, sub, id) in self.kept_items().into_iter().rev() {
@@ -403,7 +452,20 @@ impl App {
         let at = if menu && !composing { 0 } else { items.iter().position(|i| i.title == "Compose").unwrap_or(0) };
         items.insert(at, settings);
         items.extend(self.folder_items(|a, acct, folder| a.open_view(View::Folder { acct, folder }), "Go to "));
-        self.open_palette("commands", items, "", None);
+        // the home (tiles, codes) only over the mail view, not over the composer
+        self.open_palette_with("commands", items, "", None, !composing);
+    }
+
+    /// The tiles and the code card of the Ctrl+K home.
+    fn fill_palette_home(self: &Rc<Self>) {
+        let bx = &self.pal.home_tiles;
+        while let Some(c) = bx.first_child() {
+            bx.remove(&c);
+        }
+        for pin in self.pins(true) {
+            bx.append(&self.tile(&pin, true));
+        }
+        self.pal.home_code.show(self.fresh_code().as_ref());
     }
 
     fn folder_items(self: &Rc<Self>, run: impl Fn(&Rc<App>, String, String) + Clone + 'static, prefix: &str) -> Vec<Item> {

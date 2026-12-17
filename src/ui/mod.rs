@@ -51,12 +51,29 @@ pub enum Mode {
 
 #[derive(Clone, Debug, PartialEq)]
 enum SideItem {
-    Unified,
     /// An account's own row: Space, a click or h / l fold its folders away.
     Account(usize),
     /// A status line under an account (signed out, connecting); never selected.
     Note(usize),
     Folder(usize, String),
+}
+
+/// What a pinned tile opens.
+#[derive(Clone, Debug)]
+pub(super) enum PinTarget {
+    View(View),
+    /// All inboxes, searched for is:starred.
+    Starred,
+}
+
+/// A pinned tile: the sidebar and the Ctrl+K home.
+pub(super) struct Pin {
+    pub count: u32,
+    pub name: String,
+    /// The key that opens it ("0", "1", "gd"), empty when there is none.
+    pub key: String,
+    pub on: bool,
+    pub target: PinTarget,
 }
 
 /// Work on the cache while an account's worker is stopped.
@@ -83,7 +100,8 @@ pub struct App {
 
     stack: gtk::Stack,
     // top bar
-    path: gtk::Label,
+    /// "brief · Wed 16 Dec · 08:02"
+    clock: gtk::Label,
     pub search: gtk::Entry,
     sync_label: gtk::Label,
     spinner: gtk::Spinner,
@@ -99,6 +117,13 @@ pub struct App {
     zoomed: Cell<f64>,
     side: gtk::ListBox,
     side_items: RefCell<Vec<SideItem>>,
+    /// The pinned inboxes above the folders.
+    side_tiles: gtk::Grid,
+    /// The newest login code of the last minutes.
+    side_code: logincode::CodeCard,
+    /// The list header: "all inboxes" · "14 mails · 3 unread".
+    list_name: gtk::Label,
+    list_meta: gtk::Label,
     list_model: gio::ListStore,
     list_sel: gtk::SingleSelection,
     list_view: gtk::ListView,
@@ -122,8 +147,8 @@ pub struct App {
     acct_css: gtk::CssProvider,
     pub current: RefCell<Option<(Row, Option<Rc<Parsed>>)>>,
     pub html_as_text: Cell<bool>,
-    /// The code of the last notified login mail, for `C`.
-    pub last_code: RefCell<Option<(String, std::time::Instant)>>,
+    /// The code of the last notified login mail, for `C` and the code cards.
+    pub last_code: RefCell<Option<logincode::LastCode>>,
     pub links: RefCell<Vec<String>>,
     // status bar
     mode_label: gtk::Label,
@@ -166,6 +191,28 @@ fn ellipsize(l: &gtk::Label) -> &gtk::Label {
     l.set_hexpand(true);
     l.set_width_chars(1);
     l
+}
+
+/// The key hint short form: "Ctrl+Shift+M" → "^⇧M", "Enter" → "↵", "Esc" → "esc".
+pub fn short_keys(k: &str) -> String {
+    k.split(' ')
+        .map(|w| {
+            let w = w.replace("Ctrl+", "^").replace("Shift+", "⇧").replace("Alt+", "M-");
+            match w.as_str() {
+                "Enter" => "↵".to_owned(),
+                "^Enter" => "^↵".to_owned(),
+                "Esc" => "esc".to_owned(),
+                "Space" => "space".to_owned(),
+                _ => w,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A folder in the sidebar: the special ones lowercase ("inbox", "sent"), others as named.
+fn side_folder_name(f: &Folder) -> String {
+    if f.role.is_empty() { display_folder(f) } else { display_folder(f).to_lowercase() }
 }
 
 pub fn display_folder(f: &Folder) -> String {
@@ -320,37 +367,32 @@ fn build(app: &gtk::Application) -> Rc<App> {
     // ── top bar
     let topbar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     topbar.add_css_class("topbar");
-    let brand = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    brand.add_css_class("brand-box");
-    brand.append(&widgets::logo(20));
-    brand.append(&label("brief", "brand"));
-    topbar.append(&brand);
-    let path = label("", "path");
-    path.set_use_markup(true);
-    topbar.append(&path);
+    // ❯ search mail…                     brief · Wed 16 Dec · 08:02 · ✓ 08:01  ⟳ ✎ ☰
+    let caret = label("❯", "prompt-caret");
+    caret.set_valign(gtk::Align::Center);
+    topbar.append(&caret);
     let search = gtk::Entry::new();
     search.add_css_class("search");
-    search.set_primary_icon_name(Some("system-search-symbolic"));
-    search.set_placeholder_text(Some("Search   /"));
+    search.set_placeholder_text(Some("search mail, people…   /  ·  ^K commands"));
     search.set_hexpand(true);
-    search.set_max_width_chars(48);
     search.set_tooltip_text(Some("from:  to:  subject:  is:unread  is:starred  has:attachment - Enter also searches the server"));
-    let search_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    search_box.set_hexpand(true);
-    search_box.set_halign(gtk::Align::Center);
-    search_box.append(&search);
-    topbar.append(&search_box);
+    topbar.append(&search);
     let spinner = gtk::Spinner::new();
     spinner.set_margin_end(6);
     topbar.append(&spinner);
+    let clock = label("brief", "clock");
+    clock.set_valign(gtk::Align::Center);
+    topbar.append(&clock);
     let sync_label = label("", "sync");
+    sync_label.set_valign(gtk::Align::Center);
     topbar.append(&sync_label);
-    let refresh = widgets::icon_button("view-refresh-symbolic", "Refresh", "Fetch new mail on every account (Ctrl+R)");
+    let refresh = widgets::icon_button("view-refresh-symbolic", "", "Fetch new mail on every account (Ctrl+R)");
     refresh.add_css_class("bar");
+    refresh.add_css_class("square");
     topbar.append(&refresh);
-    let compose_btn = widgets::icon_button("mail-message-new-symbolic", "New message", "Write a new message (c)");
+    let compose_btn = widgets::icon_button("mail-message-new-symbolic", "", "Write a new message (c)");
     compose_btn.add_css_class("bar");
-    compose_btn.add_css_class("primary");
+    compose_btn.add_css_class("square");
     topbar.append(&compose_btn);
     let menu_btn = widgets::icon_button("open-menu-symbolic", "", "All commands (Ctrl+K)");
     menu_btn.add_css_class("bar");
@@ -361,7 +403,20 @@ fn build(app: &gtk::Application) -> Rc<App> {
     let side = gtk::ListBox::new();
     side.add_css_class("side");
     side.set_selection_mode(gtk::SelectionMode::Single);
-    let side_scroll = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    // pinned inboxes, the newest code, then the folders, all in one scroll
+    let side_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    side_box.add_css_class("side-box");
+    side_box.append(&label("pinned", "sec-label"));
+    let side_tiles = gtk::Grid::new();
+    side_tiles.add_css_class("tiles");
+    side_tiles.set_column_homogeneous(true);
+    side_tiles.set_column_spacing(6);
+    side_tiles.set_row_spacing(6);
+    side_box.append(&side_tiles);
+    let side_code = logincode::CodeCard::new("just arrived", "C copy", false);
+    side_box.append(&side_code.wrap);
+    side_box.append(&side);
+    let side_scroll = gtk::ScrolledWindow::builder().child(&side_box).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
     let side_pane = gtk::Box::new(gtk::Orientation::Vertical, 0);
     side_pane.add_css_class("pane");
     side_pane.append(&side_scroll);
@@ -374,15 +429,14 @@ fn build(app: &gtk::Application) -> Rc<App> {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-        // [dot] [avatar] [name ... flags date / subject / preview]
+        // [logo] [name ... flags date / subject / preview]
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         root.add_css_class("msg");
-        root.append(&label("●", "msg-dot"));
         // the account shows as a small colored badge on the avatar in the unified inbox
         let av = widgets::Avatar::new(36);
         let face = gtk::Overlay::new();
         face.set_child(Some(&av.root));
-        face.set_valign(gtk::Align::Start);
+        face.set_valign(gtk::Align::Center);
         let badge = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         badge.add_css_class("acct-badge");
         badge.set_halign(gtk::Align::End);
@@ -430,8 +484,20 @@ fn build(app: &gtk::Application) -> Rc<App> {
     let list_stack = gtk::Stack::new();
     list_stack.add_named(&list_scroll, Some("list"));
     list_stack.add_named(&empty, Some("empty"));
+    let list_head = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    list_head.add_css_class("list-head");
+    let list_name = label("", "list-name");
+    list_name.set_valign(gtk::Align::Center);
+    list_head.append(&list_name);
+    let list_meta = ellipsize(&label("", "list-meta")).clone();
+    list_meta.set_valign(gtk::Align::Center);
+    list_head.append(&list_meta);
+    let order = label("newest ↓", "list-meta");
+    order.set_valign(gtk::Align::Center);
+    list_head.append(&order);
     let list_pane = gtk::Box::new(gtk::Orientation::Vertical, 0);
     list_pane.add_css_class("pane");
+    list_pane.append(&list_head);
     list_pane.append(&list_stack);
 
     // ── reader
@@ -443,13 +509,13 @@ fn build(app: &gtk::Application) -> Rc<App> {
     let inner = gtk::Paned::new(gtk::Orientation::Horizontal);
     inner.set_start_child(Some(&list_pane));
     inner.set_end_child(Some(&reader_pane));
-    inner.set_position(470);
+    inner.set_position(430);
     inner.set_shrink_start_child(false);
     inner.set_shrink_end_child(false);
     let outer = gtk::Paned::new(gtk::Orientation::Horizontal);
     outer.set_start_child(Some(&side_pane));
     outer.set_end_child(Some(&inner));
-    outer.set_position(230);
+    outer.set_position(240);
     outer.set_shrink_start_child(false);
     outer.set_vexpand(true);
 
@@ -521,7 +587,7 @@ fn build(app: &gtk::Application) -> Rc<App> {
         font_css,
         theme_name: RefCell::new(theme_name),
         stack,
-        path,
+        clock,
         search,
         sync_label,
         spinner,
@@ -534,6 +600,10 @@ fn build(app: &gtk::Application) -> Rc<App> {
         zoomed: Cell::new(1.0),
         side,
         side_items: RefCell::new(Vec::new()),
+        side_tiles,
+        side_code,
+        list_name,
+        list_meta,
         list_model,
         list_sel,
         list_view,
@@ -600,10 +670,6 @@ fn build(app: &gtk::Application) -> Rc<App> {
 
     app.start_workers();
     app.rebuild_side();
-    if let Some(start) = app.side_items.borrow().iter().position(|i| *i == SideItem::Unified)
-        && let Some(row) = app.side.row_at_index(start as i32) {
-            app.side.select_row(Some(&row));
-        }
     app.open_view(app.home_view());
     app.set_focus(Pane::List);
     app.set_mode(Mode::Normal);
@@ -674,6 +740,8 @@ impl App {
         self.search.connect_changed(move |_| {
             if let Some(app) = me.upgrade() {
                 app.schedule_reload();
+                // the starred tile is on while the search is is:starred
+                app.rebuild_tiles();
             }
         });
         let me = Rc::downgrade(self);
@@ -704,6 +772,21 @@ impl App {
                 && let Some(app) = me.upgrade() {
                     app.update_title();
                 }
+        });
+
+        // the clock in the top bar; the code card ages with it
+        self.tick_clock();
+        let me = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_secs(15), move || {
+            let Some(app) = me.upgrade() else { return glib::ControlFlow::Break };
+            app.tick_clock();
+            glib::ControlFlow::Continue
+        });
+        let me = Rc::downgrade(self);
+        self.side_code.on_click(move || {
+            if let Some(app) = me.upgrade() {
+                app.copy_fresh_code();
+            }
         });
 
         // a moment after startup, then once a day
@@ -982,7 +1065,7 @@ impl App {
                     if self.cfg.borrow().notify && !self.win.is_active() {
                         self.notify_code(code, &from, &name, &subject);
                     } else {
-                        *self.last_code.borrow_mut() = Some((code.clone(), std::time::Instant::now()));
+                        self.keep_code(code, &from, &name);
                     }
                     self.toast(&format!("login code {code} from {from} · C copies it"), false);
                     self.update_title();
@@ -1021,19 +1104,19 @@ impl App {
         if !busy.is_empty() {
             self.spinner.start();
             self.sync_label.add_css_class("busy");
-            self.sync_label.set_text(&busy.join("  "));
+            self.sync_label.set_text(&format!("· {}", busy.join("  ")));
         } else {
             self.spinner.stop();
             let signed_out = accounts.iter().find(|a| crate::oauth::needs_sign_in(a)).map(|a| a.name.clone());
             if let Some(name) = signed_out {
                 self.sync_label.add_css_class("error");
-                self.sync_label.set_text(&format!("{name} signed out · ^K sign in again"));
+                self.sync_label.set_text(&format!("· {name} signed out · ^K sign in again"));
             } else if let Some(name) = error {
                 self.sync_label.add_css_class("error");
-                self.sync_label.set_text(&format!("{name} offline · ^R retry"));
+                self.sync_label.set_text(&format!("· {name} offline · ^R retry"));
             } else {
                 let last = st.iter().filter_map(|s| s.1.strip_prefix("synced ")).max().unwrap_or("");
-                self.sync_label.set_text(&if last.is_empty() { String::new() } else { format!("✓ {last}") });
+                self.sync_label.set_text(&if last.is_empty() { String::new() } else { format!("· ✓ {last}") });
             }
         }
         self.refresh.set_sensitive(busy.is_empty());
@@ -1129,7 +1212,7 @@ impl App {
         self.theme_css.load_from_string(&theme::scale_px(&theme::css(&name), z));
         self.apply_font();
         self.set_html_zoom(z);
-        self.side_pane.set_size_request(self.px(190), -1);
+        self.side_pane.set_size_request(self.px(200), -1);
         self.list_pane.set_size_request(self.px(300), -1);
         // the panes keep their share of the window
         let ratio = z / self.zoomed.replace(z);
@@ -1188,16 +1271,22 @@ impl App {
             }
             (Mode::Compose, _) => &[("Ctrl+Enter", "send"), ("Ctrl+E", "editor"), ("Ctrl+O", "attach"), ("Ctrl+Shift+M", "rich text"), ("Esc", "close")],
             (Mode::Normal, Pane::Side) => &[("j k", "folders"), ("Space", "fold account"), ("l", "messages"), ("?", "keys")],
-            (Mode::Normal, Pane::List) => &[("j k", "move"), ("Enter", "read"), ("c", "write"), ("Ctrl+K", "commands"), ("?", "keys")],
+            (Mode::Normal, Pane::List) => &[("j k", "move"), ("Enter", "read"), ("r", "reply"), ("c", "write"), ("Ctrl+K", "home"), ("?", "keys")],
             (Mode::Normal, Pane::Reader) if self.conv.borrow().len() > 1 => {
                 &[("j k", "scroll"), ("n p", "messages"), ("r", "reply"), ("I", "load images"), ("h", "back"), ("?", "keys")]
             }
             (Mode::Normal, Pane::Reader) => &[("j k", "scroll"), ("r", "reply"), ("I", "load images"), ("h", "back"), ("?", "keys")],
         };
         for (k, d) in list {
-            self.hints.append(&label(k, "key"));
+            self.hints.append(&label(&short_keys(k), "key"));
             self.hints.append(&label(d, "desc"));
         }
+    }
+
+    /// The top bar clock: "brief · Wed 16 Dec · 08:02".
+    fn tick_clock(&self) {
+        self.clock.set_text(&chrono::Local::now().format("brief · %a %-d %b · %H:%M").to_string());
+        self.update_code_card();
     }
 
     pub fn set_focus(&self, pane: Pane) {
@@ -1234,31 +1323,28 @@ impl App {
         let mut items = Vec::new();
         let store = self.store.borrow();
         let accounts = self.accounts.borrow();
-        let item_row = |icon: &str, name: &str, unseen: u32, depth: usize| {
-            let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        // "inbox ........ 3": quiet lowercase labels, the count on the right
+        let item_row = |name: &str, count: u32, unread: bool, depth: usize| {
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             b.add_css_class("side-item");
-            b.set_margin_start(self.px(depth as i32 * 16));
-            b.append(&widgets::emoji(icon, self.px(18)));
+            if unread {
+                b.add_css_class("unread");
+            }
+            b.set_margin_start(self.px(depth as i32 * 12));
             b.append(ellipsize(&label(name, "side-name")));
-            if unseen > 0 {
-                let pill = label(&unseen.to_string(), "pill");
-                pill.set_valign(gtk::Align::Center);
-                b.append(&pill);
+            if count > 0 {
+                let c = label(&count.to_string(), "side-count");
+                c.set_valign(gtk::Align::Center);
+                b.append(&c);
             }
             b
         };
-        if accounts.len() > 1 {
-            let row = gtk::ListBoxRow::new();
-            row.set_child(Some(&item_row("unified", "All inboxes", store.unified_unseen(), 0)));
-            row.add_css_class("side-unified");
-            self.side.append(&row);
-            items.push(SideItem::Unified);
-        }
         for (i, acc) in accounts.iter().enumerate() {
             let folders = store.folders(&acc.name);
             let head = gtk::ListBoxRow::new();
             head.add_css_class("side-head");
-            head.set_tooltip_text(Some(if acc.collapsed { "Show the folders (Space)" } else { "Fold the folders away (Space)" }));
+            let fold = if acc.collapsed { "Show the folders (Space)" } else { "Fold the folders away (Space)" };
+            head.set_tooltip_text(Some(&format!("{}\n{fold}", acc.email)));
             let hb = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             hb.add_css_class("side-acct");
             if acc.collapsed {
@@ -1267,29 +1353,21 @@ impl App {
             let chev = label(if acc.collapsed { "▸" } else { "▾" }, "side-chev");
             chev.set_valign(gtk::Align::Center);
             hb.append(&chev);
+            hb.append(ellipsize(&label(&acc.name, "side-acct-name")));
+            if acc.collapsed {
+                // what the folded folders would show
+                let unseen: u32 = folders.iter().filter(|f| !matches!(f.role.as_str(), "trash" | "junk" | "sent" | "drafts")).map(|f| f.unseen).sum();
+                if unseen > 0 {
+                    let c = label(&unseen.to_string(), "side-count unread");
+                    c.set_valign(gtk::Align::Center);
+                    hb.append(&c);
+                }
+            }
             let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             dot.add_css_class("acct-dot");
             dot.add_css_class(&format!("acct-dot-{}", i.min(15)));
             dot.set_valign(gtk::Align::Center);
             hb.append(&dot);
-            let names = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            names.append(ellipsize(&label(&acc.name, "side-acct-name")));
-            names.append(ellipsize(&label(&acc.email, "side-acct-mail")));
-            hb.append(&names);
-            if acc.collapsed {
-                // what the folded folders would show
-                let unseen: u32 = folders.iter().filter(|f| !matches!(f.role.as_str(), "trash" | "junk" | "sent" | "drafts")).map(|f| f.unseen).sum();
-                if unseen > 0 {
-                    let pill = label(&unseen.to_string(), "pill");
-                    pill.set_valign(gtk::Align::Center);
-                    hb.append(&pill);
-                }
-            }
-            if i < 9 {
-                let k = label(&(i + 1).to_string(), "side-key");
-                k.set_valign(gtk::Align::Center);
-                hb.append(&k);
-            }
             head.set_child(Some(&hb));
             self.side.append(&head);
             items.push(SideItem::Account(i));
@@ -1323,9 +1401,13 @@ impl App {
                 let depth = if f.role.is_empty() && !f.delim.is_empty() { f.name.matches(f.delim.as_str()).count().min(4) } else { 0 };
                 let depth = if f.name.starts_with("INBOX") && f.role.is_empty() { depth.max(1) } else { depth };
                 let row = gtk::ListBoxRow::new();
-                let unseen = if matches!(f.role.as_str(), "trash" | "junk" | "sent" | "drafts") { 0 } else { f.unseen };
-                let icon = if f.role.is_empty() { "folder" } else { f.role.as_str() };
-                row.set_child(Some(&item_row(icon, &display_folder(&f), unseen, depth)));
+                // drafts count what waits there, the rest what is unread
+                let (count, unread) = match f.role.as_str() {
+                    "trash" | "junk" | "sent" => (0, false),
+                    "drafts" => (f.total, false),
+                    _ => (f.unseen, f.unseen > 0),
+                };
+                row.set_child(Some(&item_row(&side_folder_name(&f), count, unread, depth)));
                 self.side.append(&row);
                 items.push(SideItem::Folder(i, f.name.clone()));
             }
@@ -1338,6 +1420,115 @@ impl App {
             self.side_select(&SideItem::Account(i));
         } else {
             self.rebuild_side_selection();
+        }
+        self.rebuild_tiles();
+        self.update_path();
+    }
+
+    /// The pinned inboxes: all inboxes (0), each account's inbox (1-9), starred; with `drafts`
+    /// (the Ctrl+K home) also the drafts of the account in view (gd).
+    fn pins(&self, drafts: bool) -> Vec<Pin> {
+        let store = self.store.borrow();
+        let accounts = self.accounts.borrow();
+        let view = self.view.borrow().clone();
+        let starred = self.search.text().as_str() == "is:starred";
+        let mut pins = Vec::new();
+        if accounts.len() > 1 {
+            pins.push(Pin {
+                count: store.unified_unseen(),
+                name: "all inboxes".into(),
+                key: "0".into(),
+                on: view == View::Unified && !starred,
+                target: PinTarget::View(View::Unified),
+            });
+        }
+        for (i, acc) in accounts.iter().enumerate() {
+            let folders = store.folders(&acc.name);
+            let Some(inbox) = folders.iter().find(|f| f.role == "inbox").or_else(|| folders.iter().find(|f| f.name == "INBOX")) else { continue };
+            let v = View::Folder { acct: acc.name.clone(), folder: inbox.name.clone() };
+            pins.push(Pin {
+                count: inbox.unseen,
+                name: acc.name.to_lowercase(),
+                key: if i < 9 { (i + 1).to_string() } else { String::new() },
+                on: view == v,
+                target: PinTarget::View(v),
+            });
+        }
+        if !accounts.is_empty() {
+            pins.push(Pin { count: store.unified_flagged(), name: "starred".into(), key: String::new(), on: view == View::Unified && starred, target: PinTarget::Starred });
+        }
+        if drafts {
+            let acct = match &view {
+                View::Folder { acct, .. } => accounts.iter().position(|a| a.name == *acct).unwrap_or(0),
+                View::Unified => 0,
+            };
+            if let Some(acc) = accounts.get(acct)
+                && let Some(f) = store.folders(&acc.name).into_iter().find(|f| f.role == "drafts")
+            {
+                let v = View::Folder { acct: acc.name.clone(), folder: f.name.clone() };
+                pins.push(Pin { count: f.total, name: "drafts".into(), key: "gd".into(), on: view == v, target: PinTarget::View(v) });
+            }
+        }
+        pins
+    }
+
+    /// One pinned tile: the count big, the name under it, its key small in the corner.
+    fn tile(&self, pin: &Pin, palette: bool) -> gtk::Button {
+        let b = gtk::Button::new();
+        b.add_css_class("tile");
+        if pin.on {
+            b.add_css_class("on");
+        }
+        if pin.count > 0 {
+            b.add_css_class("has");
+        }
+        let v = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        v.append(&label(&pin.count.to_string(), "tile-count"));
+        v.append(ellipsize(&label(&pin.name, "tile-name")));
+        let o = gtk::Overlay::new();
+        o.set_child(Some(&v));
+        if !pin.key.is_empty() {
+            let k = label(&pin.key, "tile-key");
+            k.set_halign(gtk::Align::End);
+            k.set_valign(gtk::Align::Start);
+            o.add_overlay(&k);
+        }
+        b.set_child(Some(&o));
+        let tip = if pin.key.is_empty() { format!("Open {}", pin.name) } else { format!("Open {} ({})", pin.name, pin.key) };
+        b.set_tooltip_text(Some(&tip));
+        let target = pin.target.clone();
+        b.connect_clicked(move |_| {
+            let target = target.clone();
+            // the tiles are rebuilt by what this opens; not from inside their own click
+            glib::idle_add_local_once(move || {
+                let Some(app) = APP.with_borrow(std::rc::Weak::upgrade) else { return };
+                if palette {
+                    app.hide_overlay();
+                }
+                app.open_pin(target);
+            });
+        });
+        b
+    }
+
+    fn open_pin(self: &Rc<Self>, target: PinTarget) {
+        match target {
+            PinTarget::View(v) => self.open_view(v),
+            PinTarget::Starred => {
+                self.open_view(View::Unified);
+                self.search.set_text("is:starred");
+            }
+        }
+        self.set_focus(Pane::List);
+    }
+
+    /// The sidebar tiles, two to a row.
+    fn rebuild_tiles(&self) {
+        while let Some(c) = self.side_tiles.first_child() {
+            self.side_tiles.remove(&c);
+        }
+        for (n, pin) in self.pins(false).iter().enumerate() {
+            self.side_tiles.attach(&self.tile(pin, false), (n % 2) as i32, (n / 2) as i32, 1, 1);
         }
     }
 
@@ -1408,7 +1599,6 @@ impl App {
     fn activate_side(self: &Rc<Self>, idx: usize) {
         let item = self.side_items.borrow().get(idx).cloned();
         match item {
-            Some(SideItem::Unified) => self.open_view(View::Unified),
             Some(SideItem::Folder(i, name)) => {
                 let acct = self.accounts.borrow()[i].name.clone();
                 self.open_view(View::Folder { acct, folder: name });
@@ -1462,15 +1652,15 @@ impl App {
             self.select_index(0);
         }
         self.rebuild_side_selection();
+        self.rebuild_tiles();
     }
 
     /// The sidebar cursor on the current view; on its account row while that is folded.
     fn rebuild_side_selection(&self) {
         let view = self.view.borrow().clone();
         match view {
-            View::Unified => {
-                self.side_select(&SideItem::Unified);
-            }
+            // all inboxes is a tile, not a row
+            View::Unified => self.side.unselect_all(),
             View::Folder { acct, folder } => {
                 if let Some(i) = self.acct_idx(&acct)
                     && !self.side_select(&SideItem::Folder(i, folder)) {
@@ -1480,16 +1670,31 @@ impl App {
         }
     }
 
+    /// The list header: where we are, how many, how many unread.
     fn update_path(&self) {
-        let text = match &*self.view.borrow() {
-            View::Unified => "<b>All inboxes</b>".to_owned(),
+        let name = match &*self.view.borrow() {
+            View::Unified => "all inboxes".to_owned(),
             View::Folder { acct, folder } => {
                 let f = self.store.borrow().folders(acct).into_iter().find(|f| f.name == *folder);
-                let name = f.map(|f| display_folder(&f)).unwrap_or_else(|| imap::decode_utf7(folder));
-                format!("{} › <b>{}</b>", glib::markup_escape_text(acct), glib::markup_escape_text(&name))
+                let name = f.map(|f| side_folder_name(&f)).unwrap_or_else(|| imap::decode_utf7(folder));
+                format!("{} › {name}", acct.to_lowercase())
             }
         };
-        self.path.set_markup(&text);
+        self.list_name.set_text(&name);
+        let rows = self.rows.borrow();
+        let unread = rows.iter().filter(|r| !r.seen).count();
+        let what = if !self.search.text().is_empty() {
+            "matches"
+        } else if self.threads() {
+            "conversations"
+        } else {
+            "mails"
+        };
+        let mut meta = format!("{} {what}", rows.len());
+        if unread > 0 {
+            meta += &format!(" · {unread} unread");
+        }
+        self.list_meta.set_text(&meta);
     }
 
     // ── message list ─────────────────────────────────────────
@@ -1553,6 +1758,7 @@ impl App {
             self.refresh_at(&changed);
             self.sync_conv();
             self.update_empty();
+            self.update_path();
             return;
         }
         let n = rows.len();
@@ -1572,6 +1778,7 @@ impl App {
         }
         self.sync_conv();
         self.update_empty();
+        self.update_path();
         if std::env::var_os("BRIEF_DEBUG_LIST").is_some() {
             eprintln!("list {n} rows: built {built:?}, shown {:?}", t0.elapsed());
         }
@@ -1683,10 +1890,10 @@ impl App {
             v
         };
         let kids = children(root.upcast_ref());
-        let face = kids[1].downcast_ref::<gtk::Overlay>().unwrap();
+        let face = kids[0].downcast_ref::<gtk::Overlay>().unwrap();
         let av = widgets::Avatar::from_widget(face.child().and_downcast_ref::<gtk::Stack>().unwrap());
         let badge = face.last_child().and_downcast::<gtk::Box>().unwrap();
-        let text = children(&kids[2]);
+        let text = children(&kids[1]);
         let top: Vec<gtk::Label> = children(&text[0]).into_iter().map(|w| w.downcast::<gtk::Label>().unwrap()).collect();
         let (from, count, flags_l, date) = (&top[0], &top[1], &top[3], &top[4]);
         let outgoing = r.folder_is_outgoing();

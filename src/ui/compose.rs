@@ -16,8 +16,15 @@ use std::rc::Rc;
 pub struct Compose {
     pub root: gtk::Box,
     title: gtk::Label,
-    from: gtk::DropDown,
-    from_model: gtk::StringList,
+    /// The subject next to the title in the top line.
+    head_subject: gtk::Label,
+    /// "draft saved 11:52"
+    saved: gtk::Label,
+    /// One tile per account to send from; `from_sel` is the picked one.
+    from: gtk::Box,
+    from_sel: Cell<usize>,
+    /// "5 s" or "off": the undo window after sending.
+    undo_label: gtk::Label,
     to: gtk::Entry,
     cc: gtk::Entry,
     bcc: gtk::Entry,
@@ -37,27 +44,49 @@ pub struct Compose {
     pub(super) pristine: RefCell<String>,
 }
 
-fn field(grid: &gtk::Grid, row: i32, name: &str, w: &impl IsA<gtk::Widget>) {
+/// A quiet row: lowercase label, the field, a line under both.
+fn field(bx: &gtk::Box, name: &str, w: &impl IsA<gtk::Widget>) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.add_css_class("c-row");
     let l = label(name, "form-label");
     l.set_width_chars(8);
-    grid.attach(&l, 0, row, 1, 1);
+    row.append(&l);
     w.as_ref().set_hexpand(true);
-    grid.attach(w, 1, row, 1, 1);
+    row.append(w);
+    bx.append(&row);
 }
 
 impl Compose {
     pub fn new() -> Compose {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.add_css_class("compose");
+        // ❯ reply · Re: subject ........ draft saved 11:52
+        let top = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        top.add_css_class("compose-top");
+        top.append(&label("❯", "prompt-caret"));
+        let title = label("new message", "compose-title");
+        top.append(&title);
+        let head_subject = label("", "compose-subject");
+        head_subject.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        head_subject.set_hexpand(true);
+        head_subject.set_width_chars(1);
+        top.append(&head_subject);
+        let saved = label("", "compose-saved");
+        top.append(&saved);
+        root.append(&top);
+
+        let cols = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        cols.set_vexpand(true);
+        let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        main.set_hexpand(true);
         let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
         head.add_css_class("compose-head");
-        let title = label("new message", "compose-title");
-        head.append(&title);
-        let grid = gtk::Grid::new();
-        grid.set_row_spacing(6);
-        let from_model = gtk::StringList::new(&[]);
-        let from = gtk::DropDown::new(Some(from_model.clone()), gtk::Expression::NONE);
-        from.set_halign(gtk::Align::Start);
+        head.append(&label("from", "sec-label"));
+        let from = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        from.add_css_class("from-tiles");
+        head.append(&from);
+        head.append(&label("message", "sec-label"));
+        let fields = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let entry = |ph: &str| {
             let e = gtk::Entry::new();
             e.add_css_class("field");
@@ -68,27 +97,48 @@ impl Compose {
         let cc = entry("");
         let bcc = entry("");
         let subject = entry("");
-        field(&grid, 0, "From", &from);
-        field(&grid, 1, "To", &to);
-        field(&grid, 2, "Cc", &cc);
-        field(&grid, 3, "Bcc", &bcc);
-        field(&grid, 4, "Subject", &subject);
-        head.append(&grid);
+        field(&fields, "to", &to);
+        field(&fields, "cc", &cc);
+        field(&fields, "bcc", &bcc);
+        field(&fields, "subject", &subject);
+        head.append(&fields);
         let suggest = label("", "suggest");
         suggest.set_margin_top(4);
         head.append(&suggest);
-        let files_label = label("", "r-attach");
-        head.append(&files_label);
-        root.append(&head);
+        main.append(&head);
         let rich = Rich::new();
-        root.append(&rich.bar);
-        root.append(&rich.area);
+        main.append(&rich.bar);
+        main.append(&rich.area);
+        cols.append(&main);
+
+        // the right column: attachments and what happens after send
+        let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        side.add_css_class("compose-side");
+        side.append(&label("attachments", "sec-label"));
+        let files_label = label("", "c-files");
+        files_label.set_wrap(true);
+        files_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        files_label.set_max_width_chars(30);
+        side.append(&files_label);
+        side.append(&label("after send", "sec-label"));
+        let undo_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let undo_name = label("undo window", "c-side-name");
+        undo_name.set_hexpand(true);
+        undo_row.append(&undo_name);
+        let undo_label = label("", "c-side-value");
+        undo_row.append(&undo_label);
+        side.append(&undo_row);
+        cols.append(&side);
+        root.append(&cols);
         let body = rich.view.clone().upcast();
         Compose {
             root,
             title,
+            head_subject,
+            saved,
             from,
-            from_model,
+            from_sel: Cell::new(0),
+            undo_label,
             to,
             cc,
             bcc,
@@ -107,8 +157,47 @@ impl Compose {
         }
     }
 
+    /// One tile per account, the one at `sel` picked. A click picks another.
+    fn fill_from(&self, accounts: &[crate::config::Account], sel: usize) {
+        while let Some(c) = self.from.first_child() {
+            self.from.remove(&c);
+        }
+        self.from_sel.set(sel);
+        for (i, a) in accounts.iter().enumerate() {
+            let b = gtk::Button::new();
+            b.add_css_class("tile");
+            if i == sel {
+                b.add_css_class("on");
+            }
+            b.set_tooltip_text(Some(&format!("Send from {} <{}>", a.from_name(), a.email)));
+            let v = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            v.append(&label(&a.name, "tile-title"));
+            v.append(&label(&a.email, "tile-name"));
+            b.set_child(Some(&v));
+            b.connect_clicked(move |b| {
+                let mut c = b.parent().and_then(|row| row.first_child());
+                while let Some(w) = c {
+                    w.remove_css_class("on");
+                    c = w.next_sibling();
+                }
+                b.add_css_class("on");
+                if let Some(app) = super::APP.with_borrow(std::rc::Weak::upgrade) {
+                    app.compose.from_sel.set(i);
+                }
+            });
+            self.from.append(&b);
+        }
+    }
+
     pub fn wire(&self, app: &Rc<App>) {
         self.rich.wire(app);
+        let me = Rc::downgrade(app);
+        self.subject.connect_changed(move |e| {
+            if let Some(app) = me.upgrade() {
+                let t = e.text();
+                app.compose.head_subject.set_text(&if t.is_empty() { String::new() } else { format!("· {t}") });
+            }
+        });
         for e in [&self.to, &self.cc, &self.bcc] {
             let me = Rc::downgrade(app);
             e.connect_changed(move |e| {
@@ -159,18 +248,17 @@ impl Compose {
     pub fn update_files(&self) {
         let files = self.files.borrow();
         if files.is_empty() {
-            self.files_label.set_visible(false);
+            self.files_label.set_text("none yet · ^O adds");
             return;
         }
         let names: Vec<String> = files
             .iter()
             .map(|p| {
                 let size = std::fs::metadata(p).map(|m| super::human_size(m.len() as usize)).unwrap_or_default();
-                format!("📎 {} ({size})", p.file_name().unwrap_or_default().to_string_lossy())
+                format!("{}  {size}", p.file_name().unwrap_or_default().to_string_lossy())
             })
             .collect();
-        self.files_label.set_text(&(names.join("   ") + "    Ctrl+Shift+O removes the last"));
-        self.files_label.set_visible(true);
+        self.files_label.set_text(&(names.join("\n") + "\n^O adds · ^⇧O removes the last"));
     }
 }
 
@@ -191,11 +279,12 @@ impl App {
             self.toast("add an account first (A)", true);
             return;
         }
-        let names: Vec<String> = accounts.iter().map(|a| format!("{} <{}>", a.from_name(), a.email)).collect();
-        c.from_model.splice(0, c.from_model.n_items(), &names.iter().map(String::as_str).collect::<Vec<_>>());
-        c.from.set_selected(acct.min(accounts.len() - 1) as u32);
+        c.fill_from(&accounts, acct.min(accounts.len() - 1));
         drop(accounts);
         c.title.set_text(title);
+        c.saved.set_text("");
+        let undo = self.cfg.borrow().undo_send;
+        c.undo_label.set_text(&if undo == 0 { "off".to_owned() } else { format!("{undo} s") });
         c.to.set_text(&d.to);
         c.cc.set_text(&d.cc);
         c.bcc.set_text(&d.bcc);
@@ -483,7 +572,7 @@ impl App {
     pub(super) fn send_draft(self: &Rc<Self>) {
         let c = &self.compose;
         let d = c.draft();
-        let acct_idx = c.from.selected() as usize;
+        let acct_idx = c.from_sel.get();
         let Some(acc) = self.accounts.borrow().get(acct_idx).cloned() else { return };
         let msg = match smtp::build(&acc, &d) {
             Ok(m) => m,
@@ -502,7 +591,7 @@ impl App {
     pub(super) fn save_draft(self: &Rc<Self>) {
         let c = &self.compose;
         let mut d = c.draft();
-        let acct = c.from.selected() as usize;
+        let acct = c.from_sel.get();
         let Some(acc) = self.accounts.borrow().get(acct).cloned() else { return };
         if d.to.trim().is_empty() {
             d.to = acc.email.clone();
@@ -518,6 +607,7 @@ impl App {
                     self.drop_draft(row);
                 }
                 *c.pristine.borrow_mut() = c.state();
+                c.saved.set_text(&chrono::Local::now().format("draft saved %H:%M").to_string());
                 self.toast("draft saved", false);
             }
             Err(e) => self.toast(&e, true),

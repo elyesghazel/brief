@@ -30,6 +30,8 @@ pub struct Outgoing {
     reply_of: Option<(usize, String, u32)>,
     draft_of: Option<Row>,
     due: Instant,
+    /// The whole wait, for the countdown bar.
+    total: Duration,
     /// The disk copy failed: nothing survives a crash, said once.
     unsaved: bool,
 }
@@ -47,6 +49,8 @@ pub struct Kept {
 pub struct Undo {
     pub bar: gtk::Box,
     text: gtk::Label,
+    progress: gtk::ProgressBar,
+    secs: gtk::Label,
     button: gtk::Button,
     waiting: RefCell<Vec<Outgoing>>,
     pub kept: RefCell<Vec<Kept>>,
@@ -65,14 +69,30 @@ impl Undo {
         bar.add_css_class("undo-bar");
         bar.set_visible(false);
         let text = label("", "undo-text");
+        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        text.set_max_width_chars(40);
         bar.append(&text);
-        let button = gtk::Button::with_label("Undo  Ctrl+Z");
+        // time left, shrinking towards the send
+        let progress = gtk::ProgressBar::new();
+        progress.add_css_class("undo-progress");
+        progress.set_valign(gtk::Align::Center);
+        bar.append(&progress);
+        let secs = label("", "undo-secs");
+        bar.append(&secs);
+        let button = gtk::Button::new();
+        let keys = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        keys.append(&label("^Z", "key"));
+        keys.append(&label("undo", "desc"));
+        button.set_child(Some(&keys));
+        button.set_tooltip_text(Some("Undo send (Ctrl+Z)"));
         button.add_css_class("undo-button");
         button.set_focusable(false);
         bar.append(&button);
         Undo {
             bar,
             text,
+            progress,
+            secs,
             button,
             waiting: RefCell::new(Vec::new()),
             kept: RefCell::new(Vec::new()),
@@ -182,7 +202,7 @@ impl App {
                 true
             }
         };
-        let o = Outgoing { id, acc, draft, msg, title, reply_of, draft_of, due: Instant::now() + Duration::from_secs(delay), unsaved };
+        let o = Outgoing { id, acc, draft, msg, title, reply_of, draft_of, due: Instant::now() + Duration::from_secs(delay), total: Duration::from_secs(delay), unsaved };
         if delay == 0 {
             return self.deliver(o);
         }
@@ -224,10 +244,14 @@ impl App {
             self.undo.bar.set_visible(false);
             return;
         };
-        let left = o.due.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
+        let left = o.due.saturating_duration_since(Instant::now());
         let more = if w.len() > 1 { format!(" (+{} more)", w.len() - 1) } else { String::new() };
-        let to: String = o.draft.to.chars().take(40).collect();
-        self.undo.text.set_text(&format!("sending to {to} in {left} s{more}"));
+        let what = if o.draft.subject.trim().is_empty() { format!("to {}", o.draft.to) } else { o.draft.subject.clone() };
+        self.undo.text.set_text(&format!("sending {what}{more}"));
+        self.undo.text.set_tooltip_text(Some(&format!("to {}", o.draft.to)));
+        let total = o.total.as_secs_f64().max(0.1);
+        self.undo.progress.set_fraction((left.as_secs_f64() / total).clamp(0.0, 1.0));
+        self.undo.secs.set_text(&format!("{}s", left.as_secs_f64().ceil() as u64));
         self.undo.bar.set_visible(true);
     }
 
