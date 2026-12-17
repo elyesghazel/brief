@@ -128,15 +128,18 @@ list.side { background: @bg; padding: 0 6px 0; }
 list.side > row { padding: 0; margin: 0; background: none; border-radius: 2px; outline: none; box-shadow: none; }
 list.side > row:hover { background: alpha(@ghost, 0.3); }
 list.side > row:selected { background: alpha(@accent, 0.12); }
+list.side > row.side-gap { margin-top: 16px; }
 list.side > row.side-rule:hover { background: none; }
 .side-sep   { background: alpha(@ghost, 0.8); min-height: 1px; margin: 8px 10px; }
-.side-item  { padding: 3px 10px; }
+.side-item  { padding: 6px 10px; }
+.side-icon  { min-width: 20px; }
 .side-name  { color: @muted; font-size: 0.9em; }
-.side-item.unread .side-name, row:selected .side-name { color: @fg; }
+.side-item.inbox.unread .side-name, row:selected .side-name { color: @fg; }
 row:selected .side-name { font-weight: bold; }
+/* only mail waiting in an inbox calls for attention */
 .side-count { color: @faint; font-size: 0.86em; }
-.side-item.unread .side-count, .side-count.unread { color: @accent; }
-.side-acct  { padding: 14px 10px 5px; }
+.side-item.inbox.unread .side-count, .side-count.unread { color: @accent; font-weight: bold; }
+.side-acct  { padding: 6px 10px; }
 .side-acct-name { color: @faint; font-size: 0.8em; }
 row:selected .side-acct-name { color: @fg; }
 .side-chev  { color: @faint; min-width: 10px; font-size: 0.75em; margin-right: -2px; }

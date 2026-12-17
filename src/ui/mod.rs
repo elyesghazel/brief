@@ -1323,14 +1323,20 @@ impl App {
         let mut items = Vec::new();
         let store = self.store.borrow();
         let accounts = self.accounts.borrow();
-        // "inbox ........ 3": quiet lowercase labels, the count on the right
-        let item_row = |name: &str, count: u32, unread: bool, depth: usize| {
+        // "📥 inbox ........ 3": the icon, a quiet label, the count on the right
+        let item_row = |icon: &str, name: &str, count: u32, unread: bool, depth: usize| {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             b.add_css_class("side-item");
+            if icon == "inbox" {
+                b.add_css_class("inbox");
+            }
             if unread {
                 b.add_css_class("unread");
             }
-            b.set_margin_start(self.px(depth as i32 * 12));
+            b.set_margin_start(self.px(depth as i32 * 16));
+            let icon = widgets::emoji(icon, self.px(18));
+            icon.add_css_class("side-icon");
+            b.append(&icon);
             b.append(ellipsize(&label(name, "side-name")));
             if count > 0 {
                 let c = label(&count.to_string(), "side-count");
@@ -1339,10 +1345,16 @@ impl App {
             }
             b
         };
+        // folded accounts stack up tight; an open one gets air around it
+        let mut after_open = true;
         for (i, acc) in accounts.iter().enumerate() {
             let folders = store.folders(&acc.name);
             let head = gtk::ListBoxRow::new();
             head.add_css_class("side-head");
+            if after_open || !acc.collapsed {
+                head.add_css_class("side-gap");
+            }
+            after_open = !acc.collapsed;
             let fold = if acc.collapsed { "Show the folders (Space)" } else { "Fold the folders away (Space)" };
             head.set_tooltip_text(Some(&format!("{}\n{fold}", acc.email)));
             let hb = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -1358,7 +1370,8 @@ impl App {
                 // what the folded folders would show
                 let unseen: u32 = folders.iter().filter(|f| !matches!(f.role.as_str(), "trash" | "junk" | "sent" | "drafts")).map(|f| f.unseen).sum();
                 if unseen > 0 {
-                    let c = label(&unseen.to_string(), "side-count unread");
+                    let mail_waits = folders.iter().any(|f| f.role == "inbox" && f.unseen > 0);
+                    let c = label(&unseen.to_string(), if mail_waits { "side-count unread" } else { "side-count" });
                     c.set_valign(gtk::Align::Center);
                     hb.append(&c);
                 }
@@ -1419,7 +1432,9 @@ impl App {
                     "drafts" => (f.total, false),
                     _ => (f.unseen, f.unseen > 0),
                 };
-                row.set_child(Some(&item_row(&side_folder_name(f), count, unread, *depth)));
+                let name = side_folder_name(f);
+                let icon = if f.role.is_empty() { widgets::folder_kind(&name) } else { f.role.as_str() };
+                row.set_child(Some(&item_row(icon, &name, count, unread, *depth)));
                 self.side.append(&row);
                 items.push(SideItem::Folder(i, f.name.clone()));
             }

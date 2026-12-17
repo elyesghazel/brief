@@ -22,8 +22,51 @@ fn emoji_char(name: &str) -> &'static str {
         "unified" => "📨",
         "shield" => "🛡️",
         "clip" => "📎",
+        "invoices" => "🧾",
+        "money" => "🏦",
+        "shipping" => "📦",
+        "shopping" => "🛒",
+        "server" => "🖥️",
+        "work" => "💼",
+        "accounts" => "🔑",
+        "school" => "🎓",
+        "news" => "📰",
+        "social" => "💬",
+        "gaming" => "🎮",
+        "travel" => "🧳",
+        "fitness" => "💪",
+        "dev" => "🔧",
+        "home" => "🏠",
         _ => "📁",
     }
+}
+
+/// Words in a folder's name (English and German) that give it its own icon.
+#[rustfmt::skip]
+const BY_NAME: &[(&str, &[&str])] = &[
+    ("invoices", &["invoice", "invoices", "bill", "bills", "billing", "receipt", "receipts", "rechnung", "rechnungen", "quittungen"]),
+    ("money", &["bank", "banking", "finance", "finances", "money", "tax", "taxes", "finanzen", "steuern"]),
+    ("shipping", &["shipping", "shipment", "shipments", "delivery", "deliveries", "parcels", "orders", "versand", "bestellungen", "pakete"]),
+    ("shopping", &["shopping", "shop", "shops", "einkauf"]),
+    ("server", &["server", "servers", "infra", "monitoring", "alerts"]),
+    ("work", &["work", "job", "jobs", "business", "arbeit"]),
+    ("accounts", &["account", "accounts", "logins", "security", "konten", "konto"]),
+    ("school", &["school", "study", "uni", "schule", "studium"]),
+    ("news", &["news", "newsletter", "newsletters"]),
+    ("social", &["social"]),
+    ("gaming", &["game", "games", "gaming"]),
+    ("travel", &["travel", "trips", "flights", "reisen"]),
+    ("fitness", &["fitness", "gym", "sport", "training"]),
+    ("dev", &["dev", "code", "github", "gitlab", "projects", "projekte"]),
+    ("home", &["home", "family", "familie"]),
+];
+
+/// The icon for a folder the user made, from the words in its name; a plain folder otherwise.
+pub fn folder_kind(name: &str) -> &'static str {
+    let name = name.to_lowercase();
+    name.split(|c: char| !c.is_alphanumeric())
+        .find_map(|word| BY_NAME.iter().find(|(_, words)| words.contains(&word)).map(|(kind, _)| *kind))
+        .unwrap_or("folder")
 }
 
 /// The app icon, drawn from the bundled 64px PNG so it is sharp on HiDPI too.
@@ -179,5 +222,23 @@ impl Avatar {
         let image = root.child_by_name("icon").and_downcast::<gtk::Image>().unwrap();
         let slot = (0..8).find(|i| root.has_css_class(&format!("avatar-c{i}"))).unwrap_or(0);
         Avatar { root: root.clone(), initials, image, slot: RefCell::new(slot) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_get_icons_by_name() {
+        assert_eq!(folder_kind("Invoices"), "invoices");
+        assert_eq!(folder_kind("Server 2026"), "server");
+        assert_eq!(folder_kind("Online-Shopping"), "shopping");
+        assert_eq!(folder_kind("Workshop"), "folder");
+        assert_eq!(folder_kind(""), "folder");
+        // every kind has its own emoji
+        for (kind, _) in BY_NAME {
+            assert_ne!(emoji_char(kind), "📁", "{kind}");
+        }
     }
 }
