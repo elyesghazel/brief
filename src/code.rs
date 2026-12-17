@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 /// Wording only verification and login mail uses.
 static STRONG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(verification|security|login|log-in|sign-?in|one-time|confirmation|access|auth\w*|bestätigungs|sicherheits|anmelde|einmal|zugangs|codice di|code de)\s*-?\s*(code|pin|link)|\b(otp|passcode|2fa|two-factor|zwei-faktor|magic link)\b|verify (your|it's you|this|my)|confirm (your|it's you|sign)|bestätige|melde dich .{0,20}an|sign in to|log in to",
+        r"(?i)(verification|security|login|log-in|sign-?in|one-time|confirmation|access|auth\w*|bestätigungs|sicherheits|anmelde|einmal|zugangs|codice di|code de)\s*-?\s*(code|pin|link)|\b(otp|passcode|2fa|two-factor|zwei-faktor|magic link)\b|(one-time|single-use|temporary)\s+password|einmal-?passwort|verify (your|it's you|this|my)|confirm (your|it's you|sign)|bestätige|melde dich .{0,20}an|sign in to|log in to",
     )
     .unwrap()
 });
@@ -22,7 +22,7 @@ static REPLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(re|aw|fw|
 static SUBJECT_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{3}[ -]?\d{3}|\d{4,8})\b").unwrap());
 /// A word that announces a code; the code follows on the same line.
 static KEYWORD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?:code|pin|otp|passcode|verification|verify|bestätigung\w*|sicherheitscode|einmal\w*|codice|token)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)(?:code|pin|otp|passcode|verification|verify|bestätigung\w*|sicherheitscode|einmal\w*|codice|token|password|passwort)").unwrap());
 /// What can be a code after a keyword: `123 456` or 4 to 10 letters and digits.
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{3}[ -]\d{3}|[A-Za-z0-9]{4,10})\b").unwrap());
 /// A code alone on its line.
@@ -120,6 +120,7 @@ mod tests {
         assert_eq!(of("Sign in to GitHub", "Here is your code:\n\n  AB12CD\n\nThanks").as_deref(), Some("AB12CD"));
         assert_eq!(of("Dein Anmeldecode", "Dein Code lautet: 7731").as_deref(), Some("7731"));
         assert_eq!(of("Verify your email", "Use the code below\n123-456\n").as_deref(), Some("123456"));
+        assert_eq!(of("Your one-time password", "Your one-time password is 905 112. Do not share it.").as_deref(), Some("905112"));
     }
 
     #[test]
