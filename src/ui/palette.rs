@@ -251,6 +251,7 @@ impl App {
         }
         self.pal.title.set_text(title);
         self.pal.title.set_visible(!home);
+        self.pal.entry.set_placeholder_text(home.then_some("commands, folders, settings…"));
         *self.pal.items.borrow_mut() = items;
         *self.pal.on_cancel.borrow_mut() = on_cancel;
         self.show_overlay(self.pal.root.upcast_ref());

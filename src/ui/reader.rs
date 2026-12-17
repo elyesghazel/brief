@@ -483,7 +483,10 @@ impl App {
         rd.root.set_visible_child_name("msg");
         let subject = self.conv.borrow().first().map(|r| r.subject.clone());
         rd.subject.set_text(subject.as_deref().unwrap_or(&row.subject));
-        rd.from.set_text(if row.from_name.is_empty() { &row.from_addr } else { &row.from_name });
+        let from = if row.from_name.is_empty() { &row.from_addr } else { &row.from_name };
+        rd.from.set_text(from);
+        // the name keeps up to 28 characters before the address gives way
+        rd.from.set_width_chars(from.chars().count().min(28) as i32);
         rd.addr.set_text(if row.from_name.is_empty() { "" } else { &row.from_addr });
         rd.date.set_text(&head_date(row.date));
         rd.avatar.set(&self.icons, &row.from_name, &row.from_addr);

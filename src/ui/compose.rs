@@ -128,6 +128,8 @@ impl Compose {
         let undo_label = label("", "c-side-value");
         undo_row.append(&undo_label);
         side.append(&undo_row);
+        // the labels in it expand; the column itself stays narrow
+        side.set_hexpand(false);
         cols.append(&side);
         root.append(&cols);
         let body = rich.view.clone().upcast();

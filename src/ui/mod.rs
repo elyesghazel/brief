@@ -1353,7 +1353,7 @@ impl App {
             let chev = label(if acc.collapsed { "▸" } else { "▾" }, "side-chev");
             chev.set_valign(gtk::Align::Center);
             hb.append(&chev);
-            hb.append(ellipsize(&label(&acc.name, "side-acct-name")));
+            hb.append(ellipsize(&label(&acc.name.to_lowercase(), "side-acct-name")));
             if acc.collapsed {
                 // what the folded folders would show
                 let unseen: u32 = folders.iter().filter(|f| !matches!(f.role.as_str(), "trash" | "junk" | "sent" | "drafts")).map(|f| f.unseen).sum();
@@ -1483,8 +1483,15 @@ impl App {
             b.add_css_class("has");
         }
         let v = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        v.append(&label(&pin.count.to_string(), "tile-count"));
-        v.append(ellipsize(&label(&pin.name, "tile-name")));
+        let count = label(&pin.count.to_string(), "tile-count");
+        let name = ellipsize(&label(&pin.name, "tile-name")).clone();
+        // centred in the Ctrl+K row, left in the narrow sidebar
+        if palette {
+            count.set_xalign(0.5);
+            name.set_xalign(0.5);
+        }
+        v.append(&count);
+        v.append(&name);
         let o = gtk::Overlay::new();
         o.set_child(Some(&v));
         if !pin.key.is_empty() {

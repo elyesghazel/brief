@@ -18,7 +18,7 @@ window.brief {
 .code-big, .code-meta, .code-hint, .side-name, .side-acct-name, .side-count, .side-chev, .list-name, .list-meta,
 .msg-from, .msg-date, .msg-count, .avatar-initials, .r-from, .r-addr, .r-date, .r-meta, .r-note, .unsub-strip label,
 .statusbar, .statusbar label, .mode, .key, .desc, .undo-text, .undo-secs, .sub, entry.query, .caret, .dialog-title,
-.compose-title, .compose-saved, .form-label, .c-files, .c-side-name, .c-side-value, .suggest, .help-key, .chip-size {
+.compose-title, .compose-subject, .compose-saved, .form-label, .c-files, .c-side-name, .c-side-value, .suggest, .help-key, .chip-size {
   font-family: "JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", Consolas, monospace;
 }
 
@@ -84,7 +84,8 @@ spinner { color: @accent; }
 
 /* ── panes ────────────────────────────── */
 scrolledwindow, viewport { background: none; }
-paned > separator { background: alpha(@ghost, 0.7); min-width: 1px; min-height: 1px; }
+/* the theme widens the grab area with padding; only the 1px line is painted */
+paned > separator { background: alpha(@ghost, 0.7); background-clip: content-box; min-width: 1px; min-height: 1px; }
 .pane { border-top: 2px solid transparent; }
 .pane.focused { border-top-color: alpha(@accent, 0.9); }
 
@@ -427,7 +428,7 @@ button.dots:focus .color-dot.current { outline-color: @fg; }
 .c-row { min-height: 34px; border-bottom: 1px solid alpha(@ghost, 0.8); }
 .c-row .form-label { padding: 0; font-size: 0.86em; }
 .c-row:focus-within .form-label { color: @accent; }
-.compose-side { min-width: 260px; padding: 0 16px; border-left: 1px solid alpha(@ghost, 0.8); }
+.compose-side { min-width: 280px; padding: 0 16px; border-left: 1px solid alpha(@ghost, 0.8); }
 .compose-side .sec-label { padding: 12px 0 6px; }
 .c-files { color: @muted; font-size: 0.86em; }
 .c-side-name { color: @muted; font-size: 0.86em; }
