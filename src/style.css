@@ -128,6 +128,8 @@ list.side { background: @bg; padding: 0 6px 0; }
 list.side > row { padding: 0; margin: 0; background: none; border-radius: 2px; outline: none; box-shadow: none; }
 list.side > row:hover { background: alpha(@ghost, 0.3); }
 list.side > row:selected { background: alpha(@accent, 0.12); }
+list.side > row.side-rule:hover { background: none; }
+.side-sep   { background: alpha(@ghost, 0.8); min-height: 1px; margin: 8px 10px; }
 .side-item  { padding: 3px 10px; }
 .side-name  { color: @muted; font-size: 0.9em; }
 .side-item.unread .side-name, row:selected .side-name { color: @fg; }

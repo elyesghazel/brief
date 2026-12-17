@@ -19,7 +19,7 @@ pub use reader::render;
 use crate::config::{self, Account, Config};
 use crate::imap::{self, Cmd, Event};
 use crate::message::{self, Parsed};
-use crate::store::{Folder, Row, Store, View};
+use crate::store::{self, Folder, Row, Store, View};
 use crate::theme;
 use crate::thread::{self, Conv};
 use gtk::prelude::*;
@@ -1397,9 +1397,21 @@ impl App {
                 self.side.append(&row);
                 items.push(SideItem::Note(i));
             }
-            for f in folders {
-                let depth = if f.role.is_empty() && !f.delim.is_empty() { f.name.matches(f.delim.as_str()).count().min(4) } else { 0 };
-                let depth = if f.name.starts_with("INBOX") && f.role.is_empty() { depth.max(1) } else { depth };
+            let (special, own) = store::folder_tree(folders);
+            let apart = !special.is_empty() && !own.is_empty();
+            for (n, (f, depth)) in special.iter().chain(&own).enumerate() {
+                if apart && n == special.len() {
+                    // the user's own folders, set apart from the special ones
+                    let row = gtk::ListBoxRow::new();
+                    row.set_selectable(false);
+                    row.set_activatable(false);
+                    row.add_css_class("side-rule");
+                    let line = gtk::Separator::new(gtk::Orientation::Horizontal);
+                    line.add_css_class("side-sep");
+                    row.set_child(Some(&line));
+                    self.side.append(&row);
+                    items.push(SideItem::Note(i));
+                }
                 let row = gtk::ListBoxRow::new();
                 // drafts count what waits there, the rest what is unread
                 let (count, unread) = match f.role.as_str() {
@@ -1407,7 +1419,7 @@ impl App {
                     "drafts" => (f.total, false),
                     _ => (f.unseen, f.unseen > 0),
                 };
-                row.set_child(Some(&item_row(&side_folder_name(&f), count, unread, depth)));
+                row.set_child(Some(&item_row(&side_folder_name(f), count, unread, *depth)));
                 self.side.append(&row);
                 items.push(SideItem::Folder(i, f.name.clone()));
             }

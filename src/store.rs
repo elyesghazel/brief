@@ -552,9 +552,100 @@ pub fn role_rank(role: &str) -> u8 {
     }
 }
 
+/// A folder name's parts, without the namespace some servers put everything under (`INBOX.`,
+/// `[Gmail]/`), which is not nesting. Returns the namespace too.
+fn folder_path(f: &Folder) -> (&str, Vec<&str>) {
+    if f.delim.is_empty() {
+        return ("", vec![f.name.as_str()]);
+    }
+    let mut parts: Vec<&str> = f.name.split(f.delim.as_str()).collect();
+    let spaced = parts.len() > 1 && (parts[0].eq_ignore_ascii_case("INBOX") || parts[0] == "[Gmail]" || parts[0] == "[Google Mail]");
+    let namespace = if spaced { parts.remove(0) } else { "" };
+    (namespace, parts)
+}
+
+/// Tree order: a folder right before the folders inside it, siblings by name.
+fn tree_key(f: &Folder) -> Vec<(String, &str)> {
+    let (namespace, parts) = folder_path(f);
+    parts.iter().enumerate().map(|(i, p)| (p.to_lowercase(), if i == 0 { namespace } else { *p })).collect()
+}
+
+/// Folders with how far each is indented.
+pub type Indented = Vec<(Folder, usize)>;
+
+/// The sidebar's two blocks, from `folders()`: the special folders in their order (inbox first),
+/// each followed by what is inside it, then the user's own folders as a tree. Folders inside the
+/// inbox are the user's own.
+pub fn folder_tree(folders: Vec<Folder>) -> (Indented, Indented) {
+    let (special, mut own): (Vec<Folder>, Vec<Folder>) = folders.into_iter().partition(|f| !f.role.is_empty());
+    own.sort_by(|a, b| tree_key(a).cmp(&tree_key(b)));
+    let parent = |f: &Folder| {
+        special
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.role != "inbox" && !f.delim.is_empty() && f.name.strip_prefix(s.name.as_str()).is_some_and(|rest| rest.starts_with(f.delim.as_str())))
+            .max_by_key(|(_, s)| s.name.len())
+            .map(|(i, _)| i)
+    };
+    let mut inside: Vec<Indented> = special.iter().map(|_| Vec::new()).collect();
+    let mut rest = Vec::new();
+    for f in own {
+        match parent(&f) {
+            Some(i) => {
+                let depth = folder_path(&f).1.len().saturating_sub(folder_path(&special[i]).1.len());
+                inside[i].push((f, depth.clamp(1, 4)));
+            }
+            None => {
+                let depth = folder_path(&f).1.len().saturating_sub(1).min(4);
+                rest.push((f, depth));
+            }
+        }
+    }
+    let special = special.into_iter().zip(inside).flat_map(|(f, inside)| std::iter::once((f, 0)).chain(inside)).collect();
+    (special, rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn folder(name: &str, delim: &str, role: &str) -> Folder {
+        Folder { acct: "a".into(), name: name.into(), delim: delim.into(), role: role.into(), unseen: 0, total: 0 }
+    }
+
+    fn shown(block: &Indented) -> Vec<String> {
+        block.iter().map(|(f, depth)| format!("{}{}", "  ".repeat(*depth), f.name)).collect()
+    }
+
+    #[test]
+    fn folder_tree_sets_own_folders_apart() {
+        let (special, own) = folder_tree(vec![
+            folder("INBOX", ".", "inbox"),
+            folder("Sent", ".", "sent"),
+            folder("Trash", ".", "trash"),
+            folder("Trash.old", ".", ""),
+            folder("INBOX.Work", ".", ""),
+            folder("INBOX.Server 2026", ".", ""),
+            folder("INBOX.Server", ".", ""),
+            folder("INBOX.Server.logs", ".", ""),
+            folder("plates", ".", ""),
+            folder("INBOX.Accounts", ".", ""),
+        ]);
+        assert_eq!(shown(&special), ["INBOX", "Sent", "Trash", "  Trash.old"]);
+        assert_eq!(shown(&own), ["INBOX.Accounts", "plates", "INBOX.Server", "  INBOX.Server.logs", "INBOX.Server 2026", "INBOX.Work"]);
+    }
+
+    #[test]
+    fn folder_tree_keeps_namespaces_flat_and_namesakes_apart() {
+        let (_, own) = folder_tree(vec![
+            folder("[Gmail]/Important", "/", ""),
+            folder("x", "/", ""),
+            folder("INBOX/x", "/", ""),
+            folder("INBOX/x/y", "/", ""),
+        ]);
+        // "y" belongs to the x in the inbox, not to its namesake
+        assert_eq!(shown(&own), ["[Gmail]/Important", "x", "INBOX/x", "  INBOX/x/y"]);
+    }
 
     fn header(uid: u32, subject: &str, date: i64) -> Header {
         Header {
