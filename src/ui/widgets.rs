@@ -26,7 +26,7 @@ fn emoji_char(name: &str) -> &'static str {
         "money" => "🏦",
         "shipping" => "📦",
         "shopping" => "🛒",
-        "server" => "🖥️",
+        "server" => "💻",
         "work" => "💼",
         "accounts" => "🔑",
         "school" => "🎓",

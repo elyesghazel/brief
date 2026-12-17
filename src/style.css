@@ -140,7 +140,7 @@ row:selected .side-name { font-weight: bold; }
 .side-count { color: @faint; font-size: 0.86em; }
 .side-item.inbox.unread .side-count, .side-count.unread { color: @accent; font-weight: bold; }
 .side-acct  { padding: 6px 10px; }
-.side-acct-name { color: @faint; font-size: 0.8em; }
+.side-acct-name { color: @muted; font-size: 0.8em; font-weight: bold; }
 row:selected .side-acct-name { color: @fg; }
 .side-chev  { color: @faint; min-width: 10px; font-size: 0.75em; margin-right: -2px; }
 row:selected .side-chev, list.side > row.side-head:hover .side-chev { color: @fg; }
