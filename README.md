@@ -250,6 +250,7 @@ passwords or tokens), handy when brief runs from a launcher.
 | `x` `*` | select, select all |
 | `I` | load remote images for this mail |
 | `o` `O` `H` `L` `a` | browser, browser with images, HTML / text, links, attachments |
+| `-` | unsubscribe from the list of the open mail, after a question that shows where it goes: one-click (RFC 8058) when the list offers it, else its unsubscribe address or page; also in `Ctrl+K` and the reader bar, only for mail that has a List-Unsubscribe header |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | zoom the whole window (70% to 150%, HTML view included), back to 100%; keypad `+` `-` too |
 | `Ctrl+R` | fetch new mail on every account |
 | `t` | theme picker with live preview |

@@ -18,6 +18,7 @@ mod store;
 mod theme;
 mod thread;
 mod ui;
+mod unsub;
 mod update;
 
 use gtk::prelude::*;

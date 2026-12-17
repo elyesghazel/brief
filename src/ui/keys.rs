@@ -241,6 +241,7 @@ fn normal(app: &Rc<App>, k: &str) -> bool {
         ("L", _) => app.open_palette_links(),
         ("I", _) => app.load_remote(false),
         ("a", _) => app.open_palette_attachments(),
+        ("-", _) => app.unsubscribe(),
         ("Escape", _) => {
             if !app.marked.borrow().is_empty() {
                 app.clear_marks();

@@ -8,6 +8,7 @@ mod palette;
 mod reader;
 mod rich;
 mod settings;
+mod unsubscribe;
 mod web;
 mod widgets;
 

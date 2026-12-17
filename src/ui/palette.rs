@@ -46,6 +46,8 @@ impl Confirm {
         root.append(&title);
         let text = label("", "confirm-text");
         text.set_wrap(true);
+        // long URLs in an unsubscribe question break anywhere instead of widening the dialog
+        text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         text.set_max_width_chars(60);
         root.append(&text);
         let keys = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -376,6 +378,11 @@ impl App {
             }
         }
         items.splice(0..0, again);
+        // only for a mail that names a way out
+        if self.current_unsub().is_some() {
+            let at = items.iter().position(|i| i.title == "Mark as spam").map_or(0, |p| p + 1);
+            items.insert(at, item("Unsubscribe from this list…", "-", |a| a.unsubscribe()));
+        }
         for (i, acc) in self.accounts.borrow().iter().enumerate() {
             let title = format!("{} account: {}", if acc.collapsed { "Expand" } else { "Collapse" }, acc.name);
             items.push(item(title, "Space", move |a| a.set_collapsed(i, None)));
@@ -555,6 +562,7 @@ pub const HELP: &[&[(&str, &str)]] = &[
         ("o / O", "open in browser (O loads images)"),
         ("H", "HTML / plain text"),
         ("L / a", "links / attachments"),
+        ("-", "unsubscribe from the list"),
     ],
     &[
         ("#App", ""),

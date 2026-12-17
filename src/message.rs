@@ -27,6 +27,8 @@ pub struct Parsed {
     pub attachments: Vec<Attachment>,
     /// Images the HTML references as `cid:` (content id, mime, bytes).
     pub inline: Vec<(String, String, Vec<u8>)>,
+    /// How to leave the list this mail came from, from its List-Unsubscribe header.
+    pub unsubscribe: Option<crate::unsub::Unsub>,
 }
 
 fn list(addrs: Option<mail_parser::AddressList<'_>>) -> Vec<String> {
@@ -178,6 +180,7 @@ pub fn parse(raw: &[u8]) -> Option<Parsed> {
         from_html,
         attachments,
         inline,
+        unsubscribe: crate::unsub::of_message(&msg),
     })
 }
 

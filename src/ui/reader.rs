@@ -30,6 +30,8 @@ pub struct Reader {
     date: gtk::Label,
     meta: gtk::Label,
     star: gtk::Button,
+    /// Shown for mail with a List-Unsubscribe header.
+    unsub: gtk::Button,
     banner: gtk::Box,
     banner_text: gtk::Label,
     trust_btn: gtk::Button,
@@ -125,6 +127,8 @@ impl Reader {
         add("mail-mark-junk-symbolic", "", "Spam (!)", "spam");
         let star = add("non-starred-symbolic", "", "Star (s)", "star");
         add("mail-unread-symbolic", "", "Mark unread (u)", "unread");
+        let unsub = add("list-remove-symbolic", "Unsubscribe", "Leave this mailing list, asks first (-)", "unsubscribe");
+        unsub.set_visible(false);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         bar.append(&spacer);
@@ -218,6 +222,7 @@ impl Reader {
             date,
             meta,
             star,
+            unsub,
             banner,
             banner_text,
             trust_btn,
@@ -275,6 +280,7 @@ impl Reader {
                     "spam" => app.move_to_role("junk", "marked as spam"),
                     "star" => app.toggle_star(),
                     "unread" => app.toggle_read(),
+                    "unsubscribe" => app.unsubscribe(),
                     "browser" => app.open_in_browser(false),
                     "load" => app.load_remote(false),
                     "trust" => app.load_remote(true),
@@ -467,6 +473,7 @@ impl App {
             rd.chips.remove(&c);
         }
         rd.banner.set_visible(false);
+        rd.unsub.set_visible(parsed.as_ref().is_some_and(|p| p.unsubscribe.is_some()));
         match &parsed {
             Some(p) => {
                 let mut meta = format!("to {}", p.to.join(", "));
