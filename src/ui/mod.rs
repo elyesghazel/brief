@@ -9,6 +9,7 @@ mod palette;
 mod reader;
 mod rich;
 mod settings;
+mod undo;
 mod unsubscribe;
 mod web;
 mod widgets;
@@ -130,6 +131,8 @@ pub struct App {
     toast: gtk::Label,
     /// A new version, for as long as there is one.
     update_note: gtk::Label,
+    /// Sent messages waiting out the undo delay.
+    pub undo: undo::Undo,
     toast_gen: Rc<Cell<u32>>,
 
     pub focus: Cell<Pane>,
@@ -462,6 +465,8 @@ fn build(app: &gtk::Application) -> Rc<App> {
     toast.set_xalign(1.0);
     toast.set_ellipsize(gtk::pango::EllipsizeMode::Start);
     statusbar.append(&toast);
+    let undo = undo::Undo::new();
+    statusbar.append(&undo.bar);
     let update_note = label("", "update-note");
     statusbar.append(&update_note);
 
@@ -555,6 +560,7 @@ fn build(app: &gtk::Application) -> Rc<App> {
         hints,
         toast,
         update_note,
+        undo,
         toast_gen: Rc::new(Cell::new(0)),
         focus: Cell::new(Pane::List),
         mode: Cell::new(Mode::Normal),
@@ -577,6 +583,7 @@ fn build(app: &gtk::Application) -> Rc<App> {
     app.wire(&factory, &compose_btn, &menu_btn);
     app.rd.wire(&app);
     app.compose.wire(&app);
+    app.undo.wire(&app);
     app.form.wire(&app);
     app.pal.wire(&app);
     app.settings.wire(&app);
@@ -603,6 +610,8 @@ fn build(app: &gtk::Application) -> Rc<App> {
     win.present();
     if app.accounts.borrow().is_empty() {
         app.open_form();
+    } else {
+        app.recover_outbox();
     }
     APP.set(Rc::downgrade(&app));
     app

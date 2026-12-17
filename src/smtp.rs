@@ -167,12 +167,16 @@ fn auth_refused(e: &lettre::transport::smtp::Error) -> bool {
 
 /// Sends and returns the formatted message, for saving into Sent.
 pub fn send(acc: &Account, d: &Draft) -> Result<Vec<u8>, String> {
-    let msg = build(acc, d)?;
+    send_message(acc, &build(acc, d)?)
+}
+
+/// Sends a message built earlier, so its Message-ID and attachments are the ones it had then.
+pub fn send_message(acc: &Account, msg: &Message) -> Result<Vec<u8>, String> {
     let host = &acc.smtp.host;
-    let mut result = transport(acc, &acc.secret()?, 30)?.send(&msg);
+    let mut result = transport(acc, &acc.secret()?, 30)?.send(msg);
     if acc.is_oauth() && result.as_ref().is_err_and(auth_refused) {
         crate::oauth::invalidate(acc);
-        result = transport(acc, &acc.secret()?, 30)?.send(&msg);
+        result = transport(acc, &acc.secret()?, 30)?.send(msg);
     }
     result.map_err(|e| format!("{host}: {e}"))?;
     Ok(msg.formatted())

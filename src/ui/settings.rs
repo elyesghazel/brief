@@ -1134,6 +1134,20 @@ impl App {
             a.cfg.borrow_mut().toolbar = on;
             a.settings_save("toolbar", on);
         });
+        let waits: Vec<(String, String)> =
+            [0, 5, 10, 20, 30].iter().map(|s| (if *s == 0 { "Off".to_owned() } else { format!("{s} s") }, s.to_string())).collect();
+        let waits = with_current(waits, cfg.undo_send.to_string(), |v| format!("{v} s"));
+        p.choice(
+            "Undo send",
+            "A sent message waits this long before it goes out. Ctrl+Z or Undo in the status bar brings it back into the composer.",
+            waits,
+            &cfg.undo_send.to_string(),
+            |a, v| {
+                let s: u64 = v.parse().unwrap_or(5);
+                a.cfg.borrow_mut().undo_send = s;
+                a.settings_save("undo_send", s as i64);
+            },
+        );
         let default = if cfg!(windows) { "%EDITOR%, else Notepad" } else { "$TERMINAL -e $EDITOR" };
         p.text("External editor", "Ctrl+E in the composer opens the message in it; brief adds the file path.", &cfg.editor, default, |a, v| {
             let v = v.trim().to_owned();

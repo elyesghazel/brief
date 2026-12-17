@@ -12,6 +12,7 @@ mod log;
 mod mailto;
 mod message;
 mod oauth;
+mod outbox;
 mod platform;
 mod rich;
 mod smtp;

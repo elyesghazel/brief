@@ -268,6 +268,7 @@ Composer:
 | Keys | |
 |---|---|
 | `Ctrl+Enter` / `Ctrl+S` / `Esc` twice | send / save draft / discard |
+| `Ctrl+Z` after sending | undo send: while the message waits (`undo_send`, 5 s by default) it comes back into the composer as it was; closing brief sends what waits first |
 | `Ctrl+B` `Ctrl+I` `Ctrl+U` `Ctrl+Shift+X` | bold, italic, underline, strikethrough |
 | `Ctrl+L` | link (`Ctrl+click` opens it) |
 | `Ctrl+Shift+8` / `7` / `9` | bulleted list / numbered list / quote |
@@ -313,6 +314,7 @@ Your own: `~/.config/brief/themes/<name>.css` with `@define-color` lines for
 | `editor` | `$TERMINAL -e $EDITOR` | for `Ctrl+E`, e.g. `"kitty -e nvim"` |
 | `compose` | `"rich"` | `"plain"` starts the composer without formatting |
 | `toolbar` | `true` | formatting bar in the composer |
+| `undo_send` | `5` | seconds a sent message waits before it goes out, `Ctrl+Z` or Undo in the status bar brings it back; `0` sends at once. A message brief could not send before it stopped (crash, power cut) opens in the composer at the next start, never goes out by itself |
 | `mark_read_ms` | `700` | an open message counts as read after this long; `-1` = never |
 | `updates` | `true` | look for new versions once a day, install them when brief closes |
 | `threads` | `true` | one row per conversation, your Sent replies included; `Ctrl+K` toggles it |

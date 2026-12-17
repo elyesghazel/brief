@@ -220,6 +220,10 @@ textview.body { padding: 18px 28px 30px; font-size: 1.04em; }
 .toast     { color: @fg; }
 .toast.error { color: @red; }
 .update-note { color: @accent; margin-left: 12px; }
+.undo-bar  { margin-left: 12px; }
+.undo-text { color: @yellow; }
+button.undo-button { padding: 0 8px; min-height: 0; border-radius: 2px; border: 1px solid alpha(@yellow, 0.6); background: none; box-shadow: none; color: @fg; font-size: 0.9em; }
+button.undo-button:hover { background: alpha(@yellow, 0.2); }
 
 /* ── overlays ─────────────────────────── */
 .scrim { background: alpha(black, 0.45); }

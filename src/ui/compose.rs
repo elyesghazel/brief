@@ -30,11 +30,11 @@ pub struct Compose {
     in_reply_to: RefCell<String>,
     references: RefCell<String>,
     /// The message replied to, to flag it \Answered after sending.
-    reply_of: RefCell<Option<(usize, String, u32)>>,
+    pub(super) reply_of: RefCell<Option<(usize, String, u32)>>,
     /// The draft this message was opened from (E), replaced when it is saved or sent.
-    draft_of: RefCell<Option<Row>>,
+    pub(super) draft_of: RefCell<Option<Row>>,
     esc_armed: Cell<bool>,
-    pristine: RefCell<String>,
+    pub(super) pristine: RefCell<String>,
 }
 
 fn field(grid: &gtk::Grid, row: i32, name: &str, w: &impl IsA<gtk::Widget>) {
@@ -183,7 +183,7 @@ fn last_part(text: &str) -> (&str, &str) {
 }
 
 impl App {
-    fn open_compose(self: &Rc<Self>, acct: usize, d: Draft, title: &str) {
+    pub(super) fn open_compose(self: &Rc<Self>, acct: usize, d: Draft, title: &str) {
         let c = &self.compose;
         let accounts = self.accounts.borrow();
         if accounts.is_empty() {
@@ -232,7 +232,15 @@ impl App {
         }
     }
 
+    /// Whether the composer holds nothing that would be lost.
+    pub(super) fn compose_pristine(&self) -> bool {
+        self.compose.state() == *self.compose.pristine.borrow()
+    }
+
     fn close_compose(self: &Rc<Self>) {
+        if let Some(id) = self.undo.open_id.take() {
+            crate::outbox::remove(&id);
+        }
         self.toast("", false);
         self.compose.rich.link_pop.popdown();
         self.stack.set_visible_child_name("main");
@@ -397,7 +405,7 @@ impl App {
     }
 
     /// The saved draft a message replaced: off the server and the list.
-    fn drop_draft(self: &Rc<Self>, row: Row) {
+    pub(super) fn drop_draft(self: &Rc<Self>, row: Row) {
         if let Some(i) = self.acct_idx(&row.acct) {
             self.send(i, Cmd::Delete { folder: row.folder.clone(), uids: vec![row.uid] });
         }
@@ -471,53 +479,24 @@ impl App {
         true
     }
 
+    /// Ctrl+Enter: built and checked now, then held for undo (see undo.rs) and sent.
     pub(super) fn send_draft(self: &Rc<Self>) {
         let c = &self.compose;
         let d = c.draft();
         let acct_idx = c.from.selected() as usize;
         let Some(acc) = self.accounts.borrow().get(acct_idx).cloned() else { return };
-        if let Err(e) = smtp::build(&acc, &d) {
-            self.toast(&e, true);
-            return;
-        }
+        let msg = match smtp::build(&acc, &d) {
+            Ok(m) => m,
+            Err(e) => {
+                self.toast(&e, true);
+                return;
+            }
+        };
+        let title = c.title.text().to_string();
         let reply_of = c.reply_of.borrow().clone();
         let draft_of = c.draft_of.borrow_mut().take();
         self.close_compose();
-        self.toast(&format!("sending to {}…", d.to), false);
-        let (tx, rx) = async_channel::bounded(1);
-        let send_d = d.clone();
-        let send_acc = acc.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send_blocking(smtp::send(&send_acc, &send_d));
-        });
-        let app = self.clone();
-        glib::spawn_future_local(async move {
-            match rx.recv().await {
-                Ok(Ok(raw)) => {
-                    app.toast(&format!("sent ✓  {}", d.subject), false);
-                    if !smtp::server_saves_sent(&acc) {
-                        app.send(acct_idx, Cmd::Append { role: "sent", raw });
-                    }
-                    if let Some(row) = draft_of {
-                        app.drop_draft(row);
-                    }
-                    if let Some((i, folder, uid)) = reply_of {
-                        app.store.borrow().set_flag(&app.accounts.borrow()[i].name, &folder, uid, "answered", true);
-                        app.send(i, Cmd::Flag { folder, uids: vec![uid], flag: "\\Answered", on: true });
-                        app.schedule_reload();
-                    }
-                }
-                Ok(Err(e)) => {
-                    crate::log::error(&format!("[{}] not sent: {e}", acc.name));
-                    let title = format!("not sent: {e}");
-                    app.open_compose(acct_idx, d, &title);
-                    *app.compose.reply_of.borrow_mut() = reply_of;
-                    *app.compose.draft_of.borrow_mut() = draft_of;
-                    app.toast(&title, true);
-                }
-                Err(_) => {}
-            }
-        });
+        self.queue_send(acc, d, msg, title, reply_of, draft_of);
     }
 
     pub(super) fn save_draft(self: &Rc<Self>) {

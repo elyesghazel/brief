@@ -264,6 +264,9 @@ fn normal(app: &Rc<App>, k: &str) -> bool {
                     app.send(i, Cmd::Sync(folder));
                 }
         }
+        ("C-z", _) => {
+            app.undo_key();
+        }
         ("C-k" | ":" | "C-p", _) => app.open_palette_main(),
         ("t" | "C-t", _) => app.open_palette_themes(),
         ("," | "C-,", _) => app.open_settings(),

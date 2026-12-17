@@ -386,6 +386,15 @@ impl App {
         if let Some(code) = self.current_code() {
             items.insert(0, item(format!("Copy login code {code}"), "C", |a| a.copy_code()));
         }
+        // messages that did not go out, and the one waiting to
+        for (title, sub, id) in self.kept_items().into_iter().rev() {
+            items.insert(0, item(title, sub, move |a| a.reopen_kept(&id)));
+        }
+        if self.undo.bar.is_visible() {
+            items.insert(0, item("Undo send", "Ctrl+Z", |a| {
+                a.undo_send();
+            }));
+        }
         for (i, acc) in self.accounts.borrow().iter().enumerate() {
             let title = format!("{} account: {}", if acc.collapsed { "Expand" } else { "Collapse" }, acc.name);
             items.push(item(title, "Space", move |a| a.set_collapsed(i, None)));
@@ -580,6 +589,7 @@ pub const HELP: &[&[(&str, &str)]] = &[
         ("q / Ctrl+Q", "quit"),
         ("#Compose", ""),
         ("Ctrl+Enter", "send"),
+        ("Ctrl+Z", "undo send, while it waits"),
         ("Ctrl+E", "edit in $EDITOR"),
         ("Ctrl+O", "attach file"),
         ("Ctrl+S", "save draft"),

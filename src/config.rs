@@ -46,6 +46,8 @@ pub struct Config {
     pub compose: String,
     /// The formatting toolbar above the message; Ctrl+Shift+F toggles it.
     pub toolbar: bool,
+    /// Seconds a sent message waits, with Undo, before it goes out; 0 = at once.
+    pub undo_send: u64,
     /// How long an open message waits before it counts as read, in milliseconds; -1 = never.
     pub mark_read_ms: i64,
     /// Look for new versions once a day and install them when brief closes.
@@ -73,6 +75,7 @@ impl Default for Config {
             editor: String::new(),
             compose: "rich".into(),
             toolbar: true,
+            undo_send: 5,
             mark_read_ms: 700,
             updates: true,
             accounts: Vec::new(),
@@ -303,6 +306,7 @@ theme = "graphite"        # Ctrl+T to pick; "zunder" follows zunder's theme
 # editor = "kitty -e nvim" # Ctrl+E in the composer
 # compose = "rich"        # "plain" starts the composer without formatting; Ctrl+Shift+M switches
 # toolbar = true           # formatting bar in the composer; Ctrl+Shift+F hides it
+# undo_send = 5            # seconds a sent message waits, Ctrl+Z brings it back; 0 = off
 # mark_read_ms = 700       # an open message counts as read after this long; -1 = never
 # updates = true           # look for new versions once a day, install them when brief closes
 
