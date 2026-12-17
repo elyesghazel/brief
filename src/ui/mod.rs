@@ -1520,7 +1520,13 @@ impl App {
 
     fn open_pin(self: &Rc<Self>, target: PinTarget) {
         match target {
-            PinTarget::View(v) => self.open_view(v),
+            PinTarget::View(v) => {
+                // leaving the starred tile: its search goes too
+                if self.search.text().as_str() == "is:starred" {
+                    self.search.set_text("");
+                }
+                self.open_view(v);
+            }
             PinTarget::Starred => {
                 self.open_view(View::Unified);
                 self.search.set_text("is:starred");
@@ -1980,6 +1986,10 @@ impl App {
             self.list_sel.set_selected(sel);
         }
         self.quiet.set(false);
+        drop(rows);
+        // read and starred counts in the tiles and the list header follow
+        self.rebuild_tiles();
+        self.update_path();
     }
 
     pub fn selected_index(&self) -> Option<usize> {
